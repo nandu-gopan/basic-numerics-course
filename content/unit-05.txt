@@ -1,0 +1,316 @@
+title: When n is a million: stationary iterations
+intro: Large matrices from physics are mostly zeros, and LU would fill them in. This unit solves them by iterating, and the convergence theory is the contraction idea from Unit 3, now for matrices.
+
+S: LU costs $n^3$. My matrix has a million rows, but each row has only five non-zero entries.
+
+T: Then iterate instead, as in Unit 3. Split $A = M - N$ where $M$ is easy to invert. Then $A x = b$ becomes $M x = N x + b$, a fixed-point equation:
+$$x_{k+1} = T x_k + c, \qquad T = M^{-1} N,\; c = M^{-1} b.$$
+Each step costs one multiplication by a sparse matrix and one easy solve with $M$. Such a method is called a **linear fixed-point iteration**. It is **consistent** if the exact solution is a fixed point, $x^* = T x^* + c$. Every splitting of $A$ gives a consistent method. [2.2]
+
+@ex 2.2 code
+title: From a splitting to an iteration
+prompt:
+Write `splitting(A, b, M)` that returns `T, c` for the splitting $A = M - N$. Check consistency on a $4 \times 4$ example with $M = \operatorname{diag}(A)$: the exact solution must satisfy $T x^* + c = x^*$. Then run 50 steps of $x_{k+1} = T x_k + c$.
+starter:
+import numpy as np
+
+def splitting(A, b, M):
+    N = ...
+    T = ...
+    c = ...
+    return T, c
+
+A = np.array([[4., -1, 0, 0], [-1, 4, -1, 0], [0, -1, 4, -1], [0, 0, -1, 4]])
+b = np.array([1., 2, 3, 4])
+T, c = splitting(A, b, np.diag(np.diag(A)))
+xstar = np.linalg.solve(A, b)
+print("consistent:", np.allclose(T @ xstar + c, xstar))
+x = np.zeros(4)
+for k in range(50):
+    x = T @ x + c
+print(x, xstar)
+check:
+import numpy as np
+A = np.array([[4., -1, 0, 0], [-1, 4, -1, 0], [0, -1, 4, -1], [0, 0, -1, 4]])
+b = np.array([1., 2, 3, 4])
+for M in (np.diag(np.diag(A)), np.tril(A)):
+    T, c = splitting(A, b, M)
+    xs = np.linalg.solve(A, b)
+    assert np.allclose(T @ xs + c, xs), "the exact solution must be a fixed point (consistency)"
+T, c = splitting(A, b, np.diag(np.diag(A)))
+assert np.allclose(T, np.linalg.solve(np.diag(np.diag(A)), np.diag(np.diag(A)) - A)), "T should be M^-1 N with N = M - A"
+solution:
+import numpy as np
+
+def splitting(A, b, M):
+    N = M - A
+    T = np.linalg.solve(M, N)
+    c = np.linalg.solve(M, b)
+    return T, c
+
+A = np.array([[4., -1, 0, 0], [-1, 4, -1, 0], [0, -1, 4, -1], [0, 0, -1, 4]])
+b = np.array([1., 2, 3, 4])
+T, c = splitting(A, b, np.diag(np.diag(A)))
+xstar = np.linalg.solve(A, b)
+print("consistent:", np.allclose(T @ xstar + c, xstar))
+x = np.zeros(4)
+for k in range(50):
+    x = T @ x + c
+print(x, xstar)
+@end
+
+S: When does that converge?
+
+T: Subtract the fixed-point equation from the iteration: the error obeys $e_{k+1} = T e_k$, so $e_k = T^k e_0$. It goes to zero for every start exactly when the **spectral radius** is below one,
+$$\rho(T) = \max_i |\lambda_i(T)| < 1.$$
+That is the matrix version of a contraction. Any induced norm bounds it, $\rho(T) \le \|T\|$, so $\|T\| < 1$ is an easy sufficient test. Asymptotically each step multiplies the error by about $\rho(T)$, so you need roughly $\log \tau / \log \rho(T)$ steps for a tolerance $\tau$. [2.2.1]
+
+@ex 2.2.1 code
+title: Spectral radius decides
+prompt:
+Write `spectral_radius(T)` with `np.linalg.eigvals`. For the two matrices below, compute $\rho(T)$ and $\|T\|_\infty$ and predict whether $x_{k+1} = T x_k$ converges to 0. Note that $T_2$ has $\|T_2\|_\infty > 1$ but still converges.
+starter:
+import numpy as np
+
+def spectral_radius(T):
+    ...
+
+T1 = np.array([[0.5, 0.6], [0.6, 0.5]])
+T2 = np.array([[0.5, 2.0], [0.0, 0.5]])
+for T in (T1, T2):
+    x = np.array([1.0, 1.0])
+    for k in range(200):
+        x = T @ x
+    print(spectral_radius(T), np.linalg.norm(T, np.inf), np.linalg.norm(x))
+check:
+import numpy as np
+assert abs(spectral_radius(np.array([[0.5, 0.6], [0.6, 0.5]])) - 1.1) < 1e-12, "the eigenvalues of T1 are 1.1 and -0.1"
+assert abs(spectral_radius(np.array([[0.5, 2.0], [0.0, 0.5]])) - 0.5) < 1e-12, "T2 is triangular: its eigenvalues are on the diagonal"
+assert abs(spectral_radius(np.array([[0., -2], [2, 0]])) - 2) < 1e-12, "use the absolute value: complex eigenvalues +-2i"
+solution:
+import numpy as np
+
+def spectral_radius(T):
+    return max(abs(np.linalg.eigvals(T)))
+
+T1 = np.array([[0.5, 0.6], [0.6, 0.5]])
+T2 = np.array([[0.5, 2.0], [0.0, 0.5]])
+for T in (T1, T2):
+    x = np.array([1.0, 1.0])
+    for k in range(200):
+        x = T @ x
+    print(spectral_radius(T), np.linalg.norm(T, np.inf), np.linalg.norm(x))
+# T1: rho = 1.1 > 1, diverges.  T2: rho = 0.5 < 1, converges although ||T2|| = 2.5
+@end
+
+T: Now the classic choices of $M$. Write $A = D + L + U$: diagonal, strictly lower and strictly upper part. The **Jacobi method** takes $M = D$:
+$$x^{(k+1)}_i = \frac{1}{a_{ii}}\Big(b_i - \sum_{j \ne i} a_{ij} x^{(k)}_j\Big).$$
+Each unknown is solved from its own equation using the old values of all others. All components can be updated in parallel. If $A$ is **strictly diagonally dominant**, $|a_{ii}| > \sum_{j\ne i} |a_{ij}|$ for every row, then $\|T_J\|_\infty < 1$ and Jacobi converges. [2.2.2]
+
+@ex 2.2.2 code
+title: The Jacobi method
+prompt:
+Write `diag_dominant(A)` (strict, by rows) and `jacobi(A, b, x0, tol, maxit)` that returns `(x, k)`, stopping when $\|x_{k+1} - x_k\|_\infty < \text{tol}$. Test on the 1D Poisson matrix $\operatorname{tridiag}(-1, 2, -1)$ plus a little diagonal shift.
+starter:
+import numpy as np
+
+def diag_dominant(A):
+    ...
+
+def jacobi(A, b, x0, tol=1e-10, maxit=10000):
+    D = np.diag(A)
+    R = A - np.diag(D)
+    x = x0.copy()
+    for k in range(1, maxit + 1):
+        x_new = ...
+        if np.max(np.abs(x_new - x)) < tol:
+            return x_new, k
+        x = x_new
+    return x, maxit
+
+n = 20
+A = 2.2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+b = np.ones(n)
+print(diag_dominant(A))
+x, k = jacobi(A, b, np.zeros(n))
+print(k, np.linalg.norm(A @ x - b))
+check:
+import numpy as np
+n = 20
+A = 2.2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1); b = np.ones(n)
+assert diag_dominant(A) and not diag_dominant(2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)), "tridiag(-1, 2, -1) is only weakly dominant, with a 2.2 diagonal it is strict"
+x, k = jacobi(A, b, np.zeros(n))
+assert np.allclose(x, np.linalg.solve(A, b), atol=1e-8), "Jacobi should converge to the solution"
+assert 50 < k < 400, f"expected around 100-200 iterations, got {k}"
+solution:
+import numpy as np
+
+def diag_dominant(A):
+    d = np.abs(np.diag(A))
+    off = np.sum(np.abs(A), axis=1) - d
+    return bool(np.all(d > off))
+
+def jacobi(A, b, x0, tol=1e-10, maxit=10000):
+    D = np.diag(A)
+    R = A - np.diag(D)
+    x = x0.copy()
+    for k in range(1, maxit + 1):
+        x_new = (b - R @ x) / D
+        if np.max(np.abs(x_new - x)) < tol:
+            return x_new, k
+        x = x_new
+    return x, maxit
+
+n = 20
+A = 2.2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+b = np.ones(n)
+print(diag_dominant(A))
+x, k = jacobi(A, b, np.zeros(n))
+print(k, np.linalg.norm(A @ x - b))
+@end
+
+S: When I compute $x_2^{(k+1)}$ I already know the new $x_1^{(k+1)}$. Why not use it?
+
+T: That is the **Gauss-Seidel method**, $M = D + L$:
+$$x^{(k+1)}_i = \frac{1}{a_{ii}}\Big(b_i - \sum_{j < i} a_{ij} x^{(k+1)}_j - \sum_{j > i} a_{ij} x^{(k)}_j\Big).$$
+It sweeps through the unknowns in order, overwriting as it goes, so it needs only one vector of storage. For many model problems $\rho(T_{GS}) = \rho(T_J)^2$, so it needs about half as many iterations. The price: the sweep is sequential. [2.2.3]
+
+@ex 2.2.3 code
+title: Gauss-Seidel versus Jacobi
+prompt:
+Write `gauss_seidel(A, b, x0, tol, maxit)` returning `(x, k)` with the same stopping rule as Jacobi, updating `x` in place component by component. Compare its iteration count with Jacobi (provided) on the same matrix.
+starter:
+import numpy as np
+
+def jacobi(A, b, x0, tol=1e-10, maxit=10000):
+    D = np.diag(A); R = A - np.diag(D); x = x0.copy()
+    for k in range(1, maxit + 1):
+        x_new = (b - R @ x) / D
+        if np.max(np.abs(x_new - x)) < tol:
+            return x_new, k
+        x = x_new
+    return x, maxit
+
+def gauss_seidel(A, b, x0, tol=1e-10, maxit=10000):
+    n = len(b)
+    x = x0.copy()
+    for k in range(1, maxit + 1):
+        x_old = x.copy()
+        for i in range(n):
+            ...
+        if np.max(np.abs(x - x_old)) < tol:
+            return x, k
+    return x, maxit
+
+n = 20
+A = 2.2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+b = np.ones(n)
+print("Jacobi      ", jacobi(A, b, np.zeros(n))[1])
+print("Gauss-Seidel", gauss_seidel(A, b, np.zeros(n))[1])
+check:
+import numpy as np
+n = 20
+A = 2.2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1); b = np.ones(n)
+x, kg = gauss_seidel(A, b, np.zeros(n))
+assert np.allclose(x, np.linalg.solve(A, b), atol=1e-8), "Gauss-Seidel should converge to the solution"
+kj = jacobi(A, b, np.zeros(n))[1]
+assert kg < 0.7 * kj, f"Gauss-Seidel ({kg}) should need roughly half the iterations of Jacobi ({kj})"
+solution:
+import numpy as np
+
+def jacobi(A, b, x0, tol=1e-10, maxit=10000):
+    D = np.diag(A); R = A - np.diag(D); x = x0.copy()
+    for k in range(1, maxit + 1):
+        x_new = (b - R @ x) / D
+        if np.max(np.abs(x_new - x)) < tol:
+            return x_new, k
+        x = x_new
+    return x, maxit
+
+def gauss_seidel(A, b, x0, tol=1e-10, maxit=10000):
+    n = len(b)
+    x = x0.copy()
+    for k in range(1, maxit + 1):
+        x_old = x.copy()
+        for i in range(n):
+            x[i] = (b[i] - A[i, :i] @ x[:i] - A[i, i + 1:] @ x[i + 1:]) / A[i, i]
+        if np.max(np.abs(x - x_old)) < tol:
+            return x, k
+    return x, maxit
+
+n = 20
+A = 2.2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+b = np.ones(n)
+print("Jacobi      ", jacobi(A, b, np.zeros(n))[1])
+print("Gauss-Seidel", gauss_seidel(A, b, np.zeros(n))[1])
+@end
+
+S: Gauss-Seidel always moves in the right direction but takes small steps. Could I step further?
+
+T: Yes, deliberately overshoot. Compute the Gauss-Seidel value $\tilde x_i$ and then move a factor $\omega$ along the update:
+$$x^{(k+1)}_i = (1 - \omega)\, x^{(k)}_i + \omega\, \tilde x_i .$$
+This is **successive over-relaxation (SOR)**. $\omega = 1$ is Gauss-Seidel; convergence requires $0 < \omega < 2$. For the 1D Poisson matrix with mesh width $h$ the best value is $\omega_{\text{opt}} = 2/(1 + \sin \pi h)$, and it turns $O(n^2)$ iterations into $O(n)$. [2.2.4]
+
+@ex 2.2.4 code
+title: Tune the relaxation parameter
+prompt:
+Write `sor(A, b, omega, tol, maxit)` returning the iteration count needed (start from zero). Scan $\omega$ from 1.0 to 1.95 for the Poisson matrix $\operatorname{tridiag}(-1, 2, -1)$ with $n = 30$, store the best $\omega$ of your scan in `best`, and compare with $\omega_{\text{opt}} = 2/(1+\sin(\pi/(n+1)))$.
+starter:
+import numpy as np
+
+def sor(A, b, omega, tol=1e-8, maxit=20000):
+    n = len(b)
+    x = np.zeros(n)
+    for k in range(1, maxit + 1):
+        x_old = x.copy()
+        for i in range(n):
+            gs = (b[i] - A[i, :i] @ x[:i] - A[i, i + 1:] @ x[i + 1:]) / A[i, i]
+            x[i] = ...
+        if np.max(np.abs(x - x_old)) < tol:
+            return k
+    return maxit
+
+n = 30
+A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+b = np.ones(n)
+omegas = np.arange(1.0, 1.96, 0.05)
+its = [sor(A, b, w) for w in omegas]
+best = omegas[int(np.argmin(its))]
+print(list(zip(np.round(omegas, 2), its)))
+print("best scanned:", best, " theory:", 2 / (1 + np.sin(np.pi / (n + 1))))
+check:
+import numpy as np
+n = 30
+A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1); b = np.ones(n)
+k1, kb = sor(A, b, 1.0), sor(A, b, 1.8)
+assert kb < k1 / 3, f"omega = 1.8 ({kb} its) should beat Gauss-Seidel ({k1} its) by a large factor"
+wopt = 2 / (1 + np.sin(np.pi / (n + 1)))
+assert abs(best - wopt) <= 0.06, f"the best scanned omega {best} should be close to {wopt:.3f}"
+solution:
+import numpy as np
+
+def sor(A, b, omega, tol=1e-8, maxit=20000):
+    n = len(b)
+    x = np.zeros(n)
+    for k in range(1, maxit + 1):
+        x_old = x.copy()
+        for i in range(n):
+            gs = (b[i] - A[i, :i] @ x[:i] - A[i, i + 1:] @ x[i + 1:]) / A[i, i]
+            x[i] = (1 - omega) * x[i] + omega * gs
+        if np.max(np.abs(x - x_old)) < tol:
+            return k
+    return maxit
+
+n = 30
+A = 2 * np.eye(n) - np.eye(n, k=1) - np.eye(n, k=-1)
+b = np.ones(n)
+omegas = np.arange(1.0, 1.96, 0.05)
+its = [sor(A, b, w) for w in omegas]
+best = omegas[int(np.argmin(its))]
+print(list(zip(np.round(omegas, 2), its)))
+print("best scanned:", best, " theory:", 2 / (1 + np.sin(np.pi / (n + 1))))
+@end
+
+T: All three methods are cheap per step, and their speed is decided by one number, $\rho(T)$. Next we look at a different idea for symmetric matrices: solving by minimizing.
+
+:: notebook 3

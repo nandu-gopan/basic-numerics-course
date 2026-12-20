@@ -1,0 +1,324 @@
+title: More equations than unknowns: least squares
+intro: Real data is noisy and plentiful, so models are fitted rather than solved. This unit comes after Unit 7 so that Gauss-Newton at the end can lean on Newton for systems.
+
+S: I have 100 noisy measurements and a model with 3 parameters. The system $A x = c$ has 100 equations and 3 unknowns, and no solution.
+
+T: Then don’t ask for a solution, ask for the best compromise. Write the **error equations** $A x - c = r$ and choose $x$ to make the residual $r$ as small as possible in the 2-norm:
+$$\min_x \|A x - c\|_2^2 .$$
+Setting the gradient to zero gives the **normal equations**
+$$A^\top A\, x = A^\top c .$$
+$A^\top A$ is $n \times n$ and SPD if the columns of $A$ are independent, so Cholesky or CG from Unit 6 can solve it. Geometrically, the residual of the best fit is orthogonal to every column of $A$: $A^\top r = 0$. [3.1]
+
+S: That sounds too easy. What’s the catch?
+
+T: The condition number. $\kappa(A^\top A) = \kappa(A)^2$. If $A$ is mildly ill-conditioned, say $\kappa = 10^8$, the normal equations have $\kappa = 10^{16}$ and lose every digit.
+
+@ex 3.1 code
+title: Fit by normal equations
+prompt:
+Write `fit_normal(A, c)` that solves the normal equations. Fit a quadratic $y = x_0 + x_1 t + x_2 t^2$ to the noisy data below. Then compute $\kappa(A)$ and $\kappa(A^\top A)$ and confirm the squaring.
+starter:
+import numpy as np
+
+def fit_normal(A, c):
+    ...
+
+rng = np.random.default_rng(42)
+t = np.linspace(0, 2, 100)
+y = 1.0 - 2.0 * t + 0.5 * t**2 + 0.05 * rng.standard_normal(100)
+A = np.column_stack([np.ones_like(t), t, t**2])
+x = fit_normal(A, y)
+print("parameters:", x)
+print("kappa(A) =", np.linalg.cond(A), " kappa(A^T A) =", np.linalg.cond(A.T @ A))
+check:
+import numpy as np
+rng = np.random.default_rng(42)
+t = np.linspace(0, 2, 100)
+y = 1.0 - 2.0 * t + 0.5 * t**2 + 0.05 * rng.standard_normal(100)
+A = np.column_stack([np.ones_like(t), t, t**2])
+x = fit_normal(A, y)
+assert np.allclose(x, np.linalg.lstsq(A, y, rcond=None)[0], atol=1e-8), "should match numpy's least-squares solution"
+assert np.allclose(A.T @ (A @ x - y), 0, atol=1e-8), "the residual must be orthogonal to the columns of A"
+solution:
+import numpy as np
+
+def fit_normal(A, c):
+    return np.linalg.solve(A.T @ A, A.T @ c)
+
+rng = np.random.default_rng(42)
+t = np.linspace(0, 2, 100)
+y = 1.0 - 2.0 * t + 0.5 * t**2 + 0.05 * rng.standard_normal(100)
+A = np.column_stack([np.ones_like(t), t, t**2])
+x = fit_normal(A, y)
+print("parameters:", x)
+print("kappa(A) =", np.linalg.cond(A), " kappa(A^T A) =", np.linalg.cond(A.T @ A))
+@end
+
+S: My high-degree polynomial fit came out with large errors.
+
+T: That is the squared condition number at work. Avoid forming $A^\top A$. Factor $A = Q R$ with $Q$ having orthonormal columns ($Q^\top Q = I$) and $R$ upper triangular. Orthogonal transformations do not change 2-norms, so
+$$\|A x - c\|_2 = \|R x - Q^\top c\|_2 \text{ (plus a part that does not depend on } x).$$
+The least-squares solution is one back substitution, $R x = Q^\top c$, and it works with $\kappa(A)$, not its square. $Q$ is built from Householder reflections or Givens rotations, which are perfectly stable. [3.2]
+
+@ex 3.2 code
+title: Least squares by QR
+prompt:
+Write `fit_qr(A, c)` using `np.linalg.qr` (reduced) and a triangular solve. Fit a degree-11 polynomial to exact data from a known polynomial with coefficients all 1 on $t \in [0, 1]$, and compare the coefficient errors of normal equations and QR.
+starter:
+import numpy as np
+
+def fit_qr(A, c):
+    Q, R = np.linalg.qr(A)
+    ...
+
+def fit_normal(A, c):
+    return np.linalg.solve(A.T @ A, A.T @ c)
+
+t = np.linspace(0, 1, 50)
+A = np.vander(t, 12, increasing=True)
+x_true = np.ones(12)
+c = A @ x_true
+print("kappa(A):", np.linalg.cond(A))
+print("normal eq. error:", np.linalg.norm(fit_normal(A, c) - x_true))
+print("QR error        :", np.linalg.norm(fit_qr(A, c) - x_true))
+check:
+import numpy as np
+t = np.linspace(0, 1, 50)
+A = np.vander(t, 12, increasing=True); xt = np.ones(12); c = A @ xt
+eq = np.linalg.norm(fit_qr(A, c) - xt)
+en = np.linalg.norm(np.linalg.solve(A.T @ A, A.T @ c) - xt)
+assert eq < 1e-4, f"QR should recover the coefficients to about kappa*eps, error was {eq}"
+assert en > 100 * eq, "the normal equations should be much worse"
+solution:
+import numpy as np
+
+def fit_qr(A, c):
+    Q, R = np.linalg.qr(A)
+    return np.linalg.solve(R, Q.T @ c)     # or scipy.linalg.solve_triangular
+
+def fit_normal(A, c):
+    return np.linalg.solve(A.T @ A, A.T @ c)
+
+t = np.linspace(0, 1, 50)
+A = np.vander(t, 12, increasing=True)
+x_true = np.ones(12)
+c = A @ x_true
+print("kappa(A):", np.linalg.cond(A))
+print("normal eq. error:", np.linalg.norm(fit_normal(A, c) - x_true))
+print("QR error        :", np.linalg.norm(fit_qr(A, c) - x_true))
+@end
+
+S: What if two columns of $A$ are almost the same? My model has two parameters that do nearly the same thing.
+
+T: Then you need the sharpest tool: the **singular value decomposition**. Every $m \times n$ matrix can be written
+$$A = U \Sigma V^\top,$$
+with $U$ ($m \times m$) and $V$ ($n \times n$) orthogonal and $\Sigma$ diagonal with **singular values** $\sigma_1 \ge \sigma_2 \ge \dots \ge 0$. Geometrically, $A$ rotates (by $V^\top$), stretches each axis by $\sigma_i$, and rotates again (by $U$). The squares $\sigma_i^2$ are the eigenvalues of $A^\top A$. [3.3]
+
+@ex 3.3 code
+title: Compute and verify an SVD
+prompt:
+For the $5 \times 3$ matrix below, compute `U, s, Vt = np.linalg.svd(A)` and rebuild $A$ from them (you need a $5 \times 3$ $\Sigma$). Store the rebuilt matrix as `A_rebuilt`. Confirm that $\sigma_i^2$ are the eigenvalues of $A^\top A$ and that $U$ and $V$ are orthogonal.
+starter:
+import numpy as np
+
+A = np.array([[1., 2, 3], [4, 5, 6], [7, 8, 10], [1, 0, 1], [2, 1, 0]])
+U, s, Vt = np.linalg.svd(A)
+Sigma = np.zeros(A.shape)
+# put s on the diagonal of Sigma
+...
+A_rebuilt = ...
+print(np.allclose(A, A_rebuilt))
+print(s**2, np.sort(np.linalg.eigvalsh(A.T @ A))[::-1])
+print(np.allclose(U.T @ U, np.eye(5)), np.allclose(Vt @ Vt.T, np.eye(3)))
+check:
+import numpy as np
+assert A_rebuilt is not None and np.allclose(A_rebuilt, A), "U @ Sigma @ Vt must reproduce A"
+assert Sigma.shape == (5, 3) and np.allclose(np.diag(Sigma), s), "Sigma is 5x3 with the singular values on its diagonal"
+solution:
+import numpy as np
+
+A = np.array([[1., 2, 3], [4, 5, 6], [7, 8, 10], [1, 0, 1], [2, 1, 0]])
+U, s, Vt = np.linalg.svd(A)
+Sigma = np.zeros(A.shape)
+Sigma[:3, :3] = np.diag(s)
+A_rebuilt = U @ Sigma @ Vt
+print(np.allclose(A, A_rebuilt))
+print(s**2, np.sort(np.linalg.eigvalsh(A.T @ A))[::-1])
+print(np.allclose(U.T @ U, np.eye(5)), np.allclose(Vt @ Vt.T, np.eye(3)))
+@end
+
+T: The singular values tell you almost everything about a matrix. The **rank** is the number of non-zero $\sigma_i$ (numerically: those above a tolerance). The 2-norm is $\|A\|_2 = \sigma_1$. For a square invertible matrix $\|A^{-1}\|_2 = 1/\sigma_n$, so $\kappa_2(A) = \sigma_1 / \sigma_n$. And the best rank-$k$ approximation of $A$ is obtained by keeping only the first $k$ singular triples. [3.3.1]
+
+@ex 3.3.1 code
+title: Read a matrix from its singular values
+prompt:
+Write `numerical_rank(A, tol)`, `norm2(A)` and `cond2(A)` using only the singular values. Test them on a $6 \times 4$ matrix whose fourth column is the sum of the first two plus a perturbation of size $10^{-12}$.
+starter:
+import numpy as np
+
+def numerical_rank(A, tol=1e-8):
+    s = np.linalg.svd(A, compute_uv=False)
+    ...
+
+def norm2(A):
+    ...
+
+def cond2(A):
+    ...
+
+rng = np.random.default_rng(7)
+B = rng.standard_normal((6, 3))
+A = np.column_stack([B, B[:, 0] + B[:, 1] + 1e-12 * rng.standard_normal(6)])
+print(numerical_rank(A), np.linalg.matrix_rank(A), cond2(A), norm2(A))
+check:
+import numpy as np
+rng = np.random.default_rng(7)
+B = rng.standard_normal((6, 3))
+A = np.column_stack([B, B[:, 0] + B[:, 1] + 1e-12 * rng.standard_normal(6)])
+assert numerical_rank(A) == 3, "with tolerance 1e-8 (relative to sigma_1) the rank is 3"
+assert numerical_rank(A, tol=1e-15) == 4, "with a tiny tolerance the perturbation counts and the rank is 4"
+assert abs(norm2(B) - np.linalg.norm(B, 2)) < 1e-12, "norm2 = largest singular value"
+assert cond2(A) > 1e10 and abs(cond2(B) - np.linalg.cond(B)) < 1e-9, "cond2 = sigma_max / sigma_min"
+solution:
+import numpy as np
+
+def numerical_rank(A, tol=1e-8):
+    s = np.linalg.svd(A, compute_uv=False)
+    return int(np.sum(s > tol * s[0]))
+
+def norm2(A):
+    return np.linalg.svd(A, compute_uv=False)[0]
+
+def cond2(A):
+    s = np.linalg.svd(A, compute_uv=False)
+    return s[0] / s[-1]
+
+rng = np.random.default_rng(7)
+B = rng.standard_normal((6, 3))
+A = np.column_stack([B, B[:, 0] + B[:, 1] + 1e-12 * rng.standard_normal(6)])
+print(numerical_rank(A), np.linalg.matrix_rank(A), cond2(A), norm2(A))
+@end
+
+S: So how do I solve least squares with the SVD?
+
+T: Insert $A = U \Sigma V^\top$ and rotate: with $z = V^\top x$ and $d = U^\top c$, the problem decouples into $\sigma_i z_i \approx d_i$. So $z_i = d_i / \sigma_i$, which gives the **pseudo-inverse** solution
+$$x = A^+ c = \sum_{\sigma_i > 0} \frac{u_i^\top c}{\sigma_i}\, v_i .$$
+If $A$ is **rank-deficient**, infinitely many $x$ minimize the residual, and this formula picks the one with the smallest $\|x\|$. Numerically, you treat tiny $\sigma_i$ as zero: dividing by $10^{-12}$ would amplify noise by $10^{12}$. Truncating them is a simple form of regularization. [3.4]
+
+@ex 3.4 code
+title: Truncated SVD solution
+prompt:
+Write `svd_solve(A, c, tol)` that sums $\tfrac{u_i^\top c}{\sigma_i} v_i$ only over $\sigma_i > \text{tol}\cdot\sigma_1$. On a rank-deficient matrix (third column = first + second), compare with `np.linalg.lstsq`, and check that your $x$ has minimum norm among all least-squares solutions.
+starter:
+import numpy as np
+
+def svd_solve(A, c, tol=1e-10):
+    U, s, Vt = np.linalg.svd(A, full_matrices=False)
+    x = np.zeros(A.shape[1])
+    for i in range(len(s)):
+        ...
+    return x
+
+rng = np.random.default_rng(5)
+B = rng.standard_normal((8, 2))
+A = np.column_stack([B, B[:, 0] + B[:, 1]])
+c = rng.standard_normal(8)
+x = svd_solve(A, c)
+print(x, np.linalg.lstsq(A, c, rcond=None)[0])
+null = np.array([1.0, 1.0, -1.0])            # A @ null = 0
+print(np.linalg.norm(x), np.linalg.norm(x + 0.3 * null))
+check:
+import numpy as np
+rng = np.random.default_rng(5)
+B = rng.standard_normal((8, 2))
+A = np.column_stack([B, B[:, 0] + B[:, 1]]); c = rng.standard_normal(8)
+x = svd_solve(A, c)
+assert np.all(np.isfinite(x)), "tiny singular values must be skipped, not divided by"
+assert np.allclose(x, np.linalg.lstsq(A, c, rcond=None)[0]), "should equal the minimum-norm least-squares solution"
+assert abs(x @ np.array([1.0, 1.0, -1.0])) < 1e-10, "the minimum-norm solution is orthogonal to the null space"
+solution:
+import numpy as np
+
+def svd_solve(A, c, tol=1e-10):
+    U, s, Vt = np.linalg.svd(A, full_matrices=False)
+    x = np.zeros(A.shape[1])
+    for i in range(len(s)):
+        if s[i] > tol * s[0]:
+            x += (U[:, i] @ c) / s[i] * Vt[i]
+    return x
+
+rng = np.random.default_rng(5)
+B = rng.standard_normal((8, 2))
+A = np.column_stack([B, B[:, 0] + B[:, 1]])
+c = rng.standard_normal(8)
+x = svd_solve(A, c)
+print(x, np.linalg.lstsq(A, c, rcond=None)[0])
+null = np.array([1.0, 1.0, -1.0])
+print(np.linalg.norm(x), np.linalg.norm(x + 0.3 * null))
+@end
+
+S: My model is $y = a\, e^{b t}$. It is not linear in $b$.
+
+T: Then linearize and repeat, as Newton taught us. Write the residual $r(p) = f(t; p) - y$ for parameters $p = (a, b)$ and its Jacobian $J_{ij} = \partial r_i / \partial p_j$. Near the current $p_k$, $r(p_k + \Delta p) \approx r(p_k) + J \Delta p$, and we minimize that linear model with a linear least-squares solve:
+$$\min_{\Delta p} \|J \Delta p + r(p_k)\|_2, \qquad p_{k+1} = p_k + \Delta p .$$
+This is the **Gauss-Newton method**. Each step is a linear least-squares problem, solved by QR. Unlike linear least squares there can be several local minima, so the **start value matters**: take it from a rough fit, for example a line through $\log y$. [3.5]
+
+@ex 3.5 code
+title: Gauss-Newton for an exponential fit
+prompt:
+Write `gauss_newton(t, y, p0, iters)` for the model $a e^{bt}$, returning the parameters after `iters` steps. Each step builds $r$ and the $m \times 2$ Jacobian $J = [\,e^{bt},\; a t e^{bt}\,]$ and solves the linear least-squares problem with `np.linalg.lstsq`. Use the log-linear fit as starting value.
+starter:
+import numpy as np
+
+def gauss_newton(t, y, p0, iters=10):
+    a, b = p0
+    for _ in range(iters):
+        e = np.exp(b * t)
+        r = a * e - y
+        J = ...
+        dp = ...
+        a, b = a + dp[0], b + dp[1]
+    return np.array([a, b])
+
+rng = np.random.default_rng(1)
+t = np.linspace(0, 3, 40)
+y = 2.5 * np.exp(-1.3 * t) + 0.01 * rng.standard_normal(40)
+# start: fit log y = log a + b t on the points where y > 0
+m = y > 0
+b0, la0 = np.polyfit(t[m], np.log(y[m]), 1)
+p = gauss_newton(t, y, (np.exp(la0), b0))
+print("start:", np.exp(la0), b0, " fit:", p)
+check:
+import numpy as np
+rng = np.random.default_rng(1)
+t = np.linspace(0, 3, 40)
+y = 2.5 * np.exp(-1.3 * t) + 0.01 * rng.standard_normal(40)
+p = gauss_newton(t, y, (2.0, -1.0))
+assert abs(p[0] - 2.5) < 0.03 and abs(p[1] + 1.3) < 0.03, f"expected about (2.5, -1.3), got {p}"
+J = np.column_stack([np.exp(p[1] * t), p[0] * t * np.exp(p[1] * t)])
+assert np.allclose(J.T @ (p[0] * np.exp(p[1] * t) - y), 0, atol=1e-8), "at the optimum the gradient J^T r vanishes"
+solution:
+import numpy as np
+
+def gauss_newton(t, y, p0, iters=10):
+    a, b = p0
+    for _ in range(iters):
+        e = np.exp(b * t)
+        r = a * e - y
+        J = np.column_stack([e, a * t * e])
+        dp = np.linalg.lstsq(J, -r, rcond=None)[0]
+        a, b = a + dp[0], b + dp[1]
+    return np.array([a, b])
+
+rng = np.random.default_rng(1)
+t = np.linspace(0, 3, 40)
+y = 2.5 * np.exp(-1.3 * t) + 0.01 * rng.standard_normal(40)
+m = y > 0
+b0, la0 = np.polyfit(t[m], np.log(y[m]), 1)
+p = gauss_newton(t, y, (np.exp(la0), b0))
+print("start:", np.exp(la0), b0, " fit:", p)
+@end
+
+T: Linear algebra is now complete for this course: direct solvers, iterative solvers, Newton for systems, least squares. From here on we approximate functions.
+
+:: notebook 5

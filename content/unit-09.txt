@@ -1,0 +1,400 @@
+title: Drawing a curve through points
+intro: We know a function only at a few points. What happens in between? This unit builds the interpolating polynomial three ways, shows why more points can make it worse, and ends with splines, which engineers actually use.
+
+S: I only have my function at a few points $(x_0, y_0), \dots, (x_n, y_n)$. What happens in between?
+
+T: The classic answer is to fit the polynomial of degree at most $n$ through all $n + 1$ points. First a reassuring fact: there is **at most one** such polynomial. Suppose $p$ and $q$ both interpolate. Their difference $p - q$ has degree at most $n$ and vanishes at $n + 1$ distinct points. A non-zero polynomial of degree $n$ has at most $n$ roots, so $p - q = 0$. [6.1]
+
+@ex 6.1 quiz
+title: Why the interpolant is unique
+question:
+You have 4 points with distinct $x_i$ and two different students each found a polynomial of degree at most 3 through them. What can you conclude?
+options:
+- Their polynomials can differ, since a cubic has 4 free coefficients and there are many solutions
+* They found the same polynomial: the difference has degree at most 3 but 4 roots, so it is zero
+- They agree only at the 4 points; between them they may differ
+- Uniqueness needs equally spaced points, so nothing can be concluded
+explain:
+$p - q$ is a polynomial of degree at most 3 that vanishes at 4 distinct points. By the fundamental theorem of algebra it must be the zero polynomial. Uniqueness needs only distinct nodes, not equal spacing. Existence (shown next) needs the same condition.
+@end
+
+S: Fine, at most one. How do I actually construct it?
+
+T: Build it from pieces that each do one job. The **Lagrange basis polynomial**
+$$L_i(x) = \prod_{j \ne i} \frac{x - x_j}{x_i - x_j}$$
+is 1 at $x_i$ and 0 at every other node. So $p(x) = \sum_i y_i L_i(x)$ interpolates all the data. This also proves **existence**. [6.2]
+
+@ex 6.2 code
+title: Lagrange interpolation
+prompt:
+Write `lagrange(xn, yn, x)` that evaluates $\sum_i y_i L_i(x)$ at a scalar `x`. Interpolate $\sin$ at 5 nodes on $[0, \pi]$ and evaluate at $x = 1$.
+starter:
+import numpy as np
+
+def lagrange(xn, yn, x):
+    total = 0.0
+    for i in range(len(xn)):
+        Li = 1.0
+        ...
+        total += yn[i] * Li
+    return total
+
+xn = np.linspace(0, np.pi, 5)
+yn = np.sin(xn)
+print(lagrange(xn, yn, 1.0), np.sin(1.0))
+check:
+import numpy as np
+xn = np.array([0.0, 1.0, 3.0]); yn = np.array([1.0, 3.0, 2.0])
+assert all(abs(lagrange(xn, yn, xn[i]) - yn[i]) < 1e-14 for i in range(3)), "the interpolant must hit every data point"
+assert abs(lagrange(xn, xn**2, 2.0) - 4.0) < 1e-13, "a quadratic is reproduced exactly by 3 nodes"
+xs = np.linspace(0, np.pi, 5)
+assert abs(lagrange(xs, np.sin(xs), 1.0) - np.sin(1.0)) < 2e-3, "sin(1) should be matched to about 1e-3"
+solution:
+import numpy as np
+
+def lagrange(xn, yn, x):
+    total = 0.0
+    for i in range(len(xn)):
+        Li = 1.0
+        for j in range(len(xn)):
+            if j != i:
+                Li *= (x - xn[j]) / (xn[i] - xn[j])
+        total += yn[i] * Li
+    return total
+
+xn = np.linspace(0, np.pi, 5)
+yn = np.sin(xn)
+print(lagrange(xn, yn, 1.0), np.sin(1.0))
+@end
+
+S: That is $O(n^2)$ work for every evaluation point, and adding a node means starting over.
+
+T: Rearrange it. Pull out the common factor $\ell(x) = \prod_j (x - x_j)$ and define the **barycentric weights** $w_i = 1 / \prod_{j\ne i}(x_i - x_j)$, computed once in $O(n^2)$. Then $L_i(x) = \ell(x)\, w_i/(x - x_i)$. Interpolating the constant 1 gives $1 = \ell(x) \sum_i w_i/(x - x_i)$, and dividing the two removes $\ell$:
+$$p(x) = \frac{\sum_i \frac{w_i}{x - x_i} y_i}{\sum_i \frac{w_i}{x - x_i}} .$$
+This **barycentric formula** costs $O(n)$ per point and is numerically stable. [6.3]
+
+@ex 6.3 code
+title: Barycentric interpolation
+prompt:
+Write `bary_weights(xn)` and `bary_eval(xn, yn, w, x)` for an array `x` of points. Where `x` coincides with a node, return the data value directly (the formula would divide by zero there).
+starter:
+import numpy as np
+
+def bary_weights(xn):
+    n = len(xn)
+    w = np.ones(n)
+    for i in range(n):
+        ...
+    return w
+
+def bary_eval(xn, yn, w, x):
+    x = np.atleast_1d(np.asarray(x, dtype=float))
+    num = np.zeros_like(x)
+    den = np.zeros_like(x)
+    exact = np.full(x.shape, -1)
+    for i in range(len(xn)):
+        d = x - xn[i]
+        exact[d == 0] = i
+        d[d == 0] = 1.0                 # avoid division by zero, fixed below
+        ...
+    p = num / den
+    hit = exact >= 0
+    p[hit] = yn[exact[hit]]
+    return p
+
+xn = np.linspace(-1, 1, 7)
+yn = np.exp(xn)
+w = bary_weights(xn)
+print(bary_eval(xn, yn, w, [0.3, xn[2]]), np.exp([0.3, xn[2]]))
+check:
+import numpy as np
+xn = np.linspace(-1, 1, 7); yn = np.exp(xn); w = bary_weights(xn)
+assert np.allclose(w * np.array([np.prod([xn[i] - xn[j] for j in range(7) if j != i]) for i in range(7)]), 1), "w_i = 1 / prod_{j != i} (x_i - x_j)"
+x = np.linspace(-1, 1, 101)
+assert np.max(np.abs(bary_eval(xn, yn, w, x) - np.exp(x))) < 1e-4, "7 nodes approximate exp to about 1e-5"
+assert np.allclose(bary_eval(xn, yn, w, xn), yn), "at the nodes the data must be returned exactly"
+solution:
+import numpy as np
+
+def bary_weights(xn):
+    n = len(xn)
+    w = np.ones(n)
+    for i in range(n):
+        for j in range(n):
+            if j != i:
+                w[i] /= (xn[i] - xn[j])
+    return w
+
+def bary_eval(xn, yn, w, x):
+    x = np.atleast_1d(np.asarray(x, dtype=float))
+    num = np.zeros_like(x)
+    den = np.zeros_like(x)
+    exact = np.full(x.shape, -1)
+    for i in range(len(xn)):
+        d = x - xn[i]
+        exact[d == 0] = i
+        d[d == 0] = 1.0
+        num += w[i] / d * yn[i]
+        den += w[i] / d
+    p = num / den
+    hit = exact >= 0
+    p[hit] = yn[exact[hit]]
+    return p
+
+xn = np.linspace(-1, 1, 7)
+yn = np.exp(xn)
+w = bary_weights(xn)
+print(bary_eval(xn, yn, w, [0.3, xn[2]]), np.exp([0.3, xn[2]]))
+@end
+
+S: What if I need the value at just one point and don’t want any weights?
+
+T: Then use the **Aitken-Neville recursion**. Let $P_{i,j}$ be the interpolant through nodes $i, \dots, j$, evaluated at your point $x$. Single nodes are trivial, $P_{i,i} = y_i$, and two neighbouring interpolants combine into a bigger one:
+$$P_{i,j} = \frac{(x - x_i)\,P_{i+1,j} - (x - x_j)\,P_{i,j-1}}{x_j - x_i}.$$
+Fill a triangle column by column; $P_{0,n}$ is the answer. The differences between successive columns are a free error estimate. [6.4]
+
+@ex 6.4 code
+title: Neville’s scheme
+prompt:
+Write `neville(xn, yn, x)` returning $P_{0,n}(x)$, using a single array `P` that you overwrite column by column. Use it to estimate $\sqrt{2}$ from $\sqrt{1}, \sqrt{4}, \sqrt{9}$, written as $f(x) = \sqrt{x}$ at nodes $1, 4, 9$, $x = 2$, and from more nodes.
+starter:
+import numpy as np
+
+def neville(xn, yn, x):
+    P = np.array(yn, dtype=float)
+    n = len(xn)
+    for k in range(1, n):            # column k combines P_{i, i+k}
+        for i in range(n - k):
+            P[i] = ...
+    return P[0]
+
+print(neville([1, 4, 9], [1, 2, 3], 2.0), np.sqrt(2))
+print(neville([1, 1.5, 2.25, 3], np.sqrt([1, 1.5, 2.25, 3]), 2.0))
+check:
+import numpy as np
+xn = np.array([0.0, 1.0, 2.0, 4.0]); yn = xn**3 - xn
+assert abs(neville(xn, yn, 3.0) - 24.0) < 1e-12, "a cubic through 4 nodes is reproduced exactly: f(3) = 24"
+assert abs(neville([1, 4, 9], [1, 2, 3], 2.0) - 41 / 30) < 1e-12, "the quadratic through (1,1), (4,2), (9,3) gives 41/30 = 1.3667 at x = 2"
+solution:
+import numpy as np
+
+def neville(xn, yn, x):
+    P = np.array(yn, dtype=float)
+    n = len(xn)
+    for k in range(1, n):
+        for i in range(n - k):
+            P[i] = ((x - xn[i]) * P[i + 1] - (x - xn[i + k]) * P[i]) / (xn[i + k] - xn[i])
+    return P[0]
+
+print(neville([1, 4, 9], [1, 2, 3], 2.0), np.sqrt(2))
+print(neville([1, 1.5, 2.25, 3], np.sqrt([1, 1.5, 2.25, 3]), 2.0))
+@end
+
+S: I added more equally spaced points to fit $f(x) = 1/(1 + 25x^2)$ on $[-1, 1]$, and the curve went wild near the edges!
+
+T: That is **Runge’s phenomenon**, and the error formula explains it. For smooth $f$,
+$$f(x) - p(x) = \frac{f^{(n+1)}(\xi)}{(n+1)!}\, \omega(x), \qquad \omega(x) = \prod_{i=0}^{n}(x - x_i).$$
+The **node polynomial** $\omega$ depends only on where you put the nodes. For equally spaced nodes it is tiny in the middle and enormous near the ends, and for Runge’s function the derivatives grow fast enough to win. The fix is to choose nodes that make $\max|\omega|$ as small as possible: the **Chebyshev nodes** $x_k = \cos\!\big(\tfrac{(2k+1)\pi}{2n+2}\big)$, which cluster near the ends. With them, $\max |\omega| = 2^{-n}$ and the interpolant converges for every reasonably smooth $f$. [6.5]
+
+@ex 6.5 code
+title: Runge’s phenomenon and Chebyshev nodes
+prompt:
+Write `cheb_nodes(n)` returning the $n + 1$ Chebyshev nodes on $[-1, 1]$. Using the provided barycentric interpolator, compute the maximum error on a fine grid for Runge’s function with $n = 10$ and $n = 20$, for equispaced and Chebyshev nodes. Plot both interpolants for $n = 20$.
+starter:
+import numpy as np
+import matplotlib.pyplot as plt
+
+def interp(xn, yn, x):
+    w = np.array([1 / np.prod([xn[i] - xn[j] for j in range(len(xn)) if j != i]) for i in range(len(xn))])
+    d = x[:, None] - xn[None, :]
+    d[d == 0] = 1e-300
+    return (w / d) @ yn / ((w / d) @ np.ones(len(xn)))
+
+def cheb_nodes(n):
+    ...
+
+f = lambda x: 1 / (1 + 25 * x**2)
+x = np.linspace(-1, 1, 2001)
+for n in (10, 20):
+    xe = np.linspace(-1, 1, n + 1)
+    xc = cheb_nodes(n)
+    print(n, "equispaced:", np.max(np.abs(interp(xe, f(xe), x) - f(x))),
+             "Chebyshev:", np.max(np.abs(interp(xc, f(xc), x) - f(x))))
+plt.plot(x, f(x), "k", label="f")
+plt.plot(x, interp(np.linspace(-1, 1, 21), f(np.linspace(-1, 1, 21)), x), label="equispaced, n=20")
+plt.plot(x, interp(cheb_nodes(20), f(cheb_nodes(20)), x), label="Chebyshev, n=20")
+plt.ylim(-1, 2); plt.legend(); plt.show()
+check:
+import numpy as np
+c = cheb_nodes(4)
+assert c is not None and len(c) == 5 and np.allclose(sorted(c), sorted(np.cos((2 * np.arange(5) + 1) * np.pi / 10))), "x_k = cos((2k+1) pi / (2n+2)), k = 0..n"
+f = lambda x: 1 / (1 + 25 * x**2)
+x = np.linspace(-1, 1, 2001)
+ec = np.max(np.abs(interp(cheb_nodes(20), f(cheb_nodes(20)), x) - f(x)))
+ee = np.max(np.abs(interp(np.linspace(-1, 1, 21), f(np.linspace(-1, 1, 21)), x) - f(x)))
+assert ec < 0.03 and ee > 10, f"Chebyshev error should be small ({ec:.3g}) and equispaced huge ({ee:.3g})"
+solution:
+import numpy as np
+import matplotlib.pyplot as plt
+
+def interp(xn, yn, x):
+    w = np.array([1 / np.prod([xn[i] - xn[j] for j in range(len(xn)) if j != i]) for i in range(len(xn))])
+    d = x[:, None] - xn[None, :]
+    d[d == 0] = 1e-300
+    return (w / d) @ yn / ((w / d) @ np.ones(len(xn)))
+
+def cheb_nodes(n):
+    k = np.arange(n + 1)
+    return np.cos((2 * k + 1) * np.pi / (2 * n + 2))
+
+f = lambda x: 1 / (1 + 25 * x**2)
+x = np.linspace(-1, 1, 2001)
+for n in (10, 20):
+    xe = np.linspace(-1, 1, n + 1)
+    xc = cheb_nodes(n)
+    print(n, "equispaced:", np.max(np.abs(interp(xe, f(xe), x) - f(x))),
+             "Chebyshev:", np.max(np.abs(interp(xc, f(xc), x) - f(x))))
+plt.plot(x, f(x), "k", label="f")
+plt.plot(x, interp(np.linspace(-1, 1, 21), f(np.linspace(-1, 1, 21)), x), label="equispaced, n=20")
+plt.plot(x, interp(cheb_nodes(20), f(cheb_nodes(20)), x), label="Chebyshev, n=20")
+plt.ylim(-1, 2); plt.legend(); plt.show()
+@end
+
+:: lab interpolation
+
+S: But often I can’t choose where my data points are.
+
+T: Then stop using one big polynomial. Use a low-degree polynomial on each interval between neighbouring nodes. If you know values *and* slopes $y_i, y_i'$ at each node, the **Hermite** cubic on $[x_i, x_{i+1}]$ matches both at both ends. With $h = x_{i+1} - x_i$ and $s = (x - x_i)/h$:
+$$p(x) = h_{00}(s)\,y_i + h_{10}(s)\,h\,y_i' + h_{01}(s)\,y_{i+1} + h_{11}(s)\,h\,y_{i+1}',$$
+$$h_{00} = 2s^3 - 3s^2 + 1,\; h_{10} = s^3 - 2s^2 + s,\; h_{01} = -2s^3 + 3s^2,\; h_{11} = s^3 - s^2 .$$
+The result is continuously differentiable and its error is $O(h^4)$, whatever the number of nodes. [6.6.1]
+
+@ex 6.6.1 code
+title: Piecewise cubic Hermite interpolation
+prompt:
+Write `hermite_eval(xn, yn, dn, x)` evaluating the piecewise Hermite interpolant at an array `x` (use `np.searchsorted` to find each interval). Interpolate $\sin$ on $[0, 2\pi]$ with 5, 9 and 17 nodes and check that the error drops by about 16 each time you halve $h$.
+starter:
+import numpy as np
+
+def hermite_eval(xn, yn, dn, x):
+    x = np.asarray(x, dtype=float)
+    i = np.clip(np.searchsorted(xn, x) - 1, 0, len(xn) - 2)
+    h = xn[i + 1] - xn[i]
+    s = (x - xn[i]) / h
+    ...
+
+for n in (5, 9, 17):
+    xn = np.linspace(0, 2 * np.pi, n)
+    x = np.linspace(0, 2 * np.pi, 1001)
+    err = np.max(np.abs(hermite_eval(xn, np.sin(xn), np.cos(xn), x) - np.sin(x)))
+    print(n, err)
+check:
+import numpy as np
+xn = np.array([0.0, 0.5, 1.5, 2.0]); f = lambda x: x**3 - 2 * x; df = lambda x: 3 * x**2 - 2
+x = np.linspace(0, 2, 77)
+assert np.allclose(hermite_eval(xn, f(xn), df(xn), x), f(x)), "a cubic is reproduced exactly by Hermite interpolation"
+errs = []
+for n in (9, 17):
+    xs = np.linspace(0, 2 * np.pi, n); xx = np.linspace(0, 2 * np.pi, 1001)
+    errs.append(np.max(np.abs(hermite_eval(xs, np.sin(xs), np.cos(xs), xx) - np.sin(xx))))
+assert 10 < errs[0] / errs[1] < 22, f"halving h should cut the error by about 16, got {errs[0] / errs[1]:.1f}"
+solution:
+import numpy as np
+
+def hermite_eval(xn, yn, dn, x):
+    x = np.asarray(x, dtype=float)
+    i = np.clip(np.searchsorted(xn, x) - 1, 0, len(xn) - 2)
+    h = xn[i + 1] - xn[i]
+    s = (x - xn[i]) / h
+    h00 = 2 * s**3 - 3 * s**2 + 1
+    h10 = s**3 - 2 * s**2 + s
+    h01 = -2 * s**3 + 3 * s**2
+    h11 = s**3 - s**2
+    return h00 * yn[i] + h10 * h * dn[i] + h01 * yn[i + 1] + h11 * h * dn[i + 1]
+
+for n in (5, 9, 17):
+    xn = np.linspace(0, 2 * np.pi, n)
+    x = np.linspace(0, 2 * np.pi, 1001)
+    err = np.max(np.abs(hermite_eval(xn, np.sin(xn), np.cos(xn), x) - np.sin(x)))
+    print(n, err)
+@end
+
+S: And if I don’t know the slopes?
+
+T: Then let smoothness decide them. A **cubic spline** is a piecewise cubic that interpolates the data and has continuous first *and* second derivatives. Write $M_i = s''(x_i)$. Continuity of $s'$ at each interior node gives one linear equation per node:
+$$h_{i-1} M_{i-1} + 2(h_{i-1} + h_i) M_i + h_i M_{i+1} = 6\left(\frac{y_{i+1} - y_i}{h_i} - \frac{y_i - y_{i-1}}{h_{i-1}}\right).$$
+That is $n - 1$ equations for $n + 1$ unknowns. Two **end conditions** close the system: $M_0 = M_n = 0$ gives the **natural spline**; other choices prescribe the end slopes or make the third derivative continuous (“not-a-knot”). The matrix is tridiagonal and diagonally dominant, so it is solved in $O(n)$. [6.6.2]
+
+@ex 6.6.2 code
+title: Natural cubic spline
+prompt:
+Write `spline_M(x, y)` that sets up and solves the system above with natural end conditions and returns all $M_0, \dots, M_n$. The evaluation routine `spline_eval` is provided. Fit the spline through 21 equally spaced points of Runge’s function and compare with the polynomial disaster from 6.5.
+starter:
+import numpy as np
+
+def spline_M(x, y):
+    n = len(x) - 1
+    h = np.diff(x)
+    A = np.zeros((n + 1, n + 1))
+    r = np.zeros(n + 1)
+    A[0, 0] = A[n, n] = 1.0              # natural: M_0 = M_n = 0
+    for i in range(1, n):
+        ...
+    return np.linalg.solve(A, r)
+
+def spline_eval(x, y, M, t):
+    i = np.clip(np.searchsorted(x, t) - 1, 0, len(x) - 2)
+    h = x[i + 1] - x[i]; a = x[i + 1] - t; b = t - x[i]
+    return (M[i] * a**3 + M[i + 1] * b**3) / (6 * h) + (y[i] / h - M[i] * h / 6) * a + (y[i + 1] / h - M[i + 1] * h / 6) * b
+
+f = lambda x: 1 / (1 + 25 * x**2)
+x = np.linspace(-1, 1, 21)
+y = f(x)
+M = spline_M(x, y)
+t = np.linspace(-1, 1, 2001)
+print("max error of the spline:", np.max(np.abs(spline_eval(x, y, M, t) - f(t))))
+check:
+import numpy as np
+x = np.array([0.0, 0.5, 1.2, 2.0, 3.0]); y = np.sin(x)
+M = spline_M(x, y)
+assert abs(M[0]) < 1e-14 and abs(M[-1]) < 1e-14, "natural end conditions: M_0 = M_n = 0"
+t = np.linspace(0, 3, 3001)
+s = spline_eval(x, y, M, t)
+assert np.allclose(spline_eval(x, y, M, x), y), "the spline must interpolate the data"
+d = np.diff(s) / np.diff(t)
+assert np.max(np.abs(np.diff(d))) < 5e-3, "the first derivative must be continuous at the knots"
+f = lambda x: 1 / (1 + 25 * x**2)
+xr = np.linspace(-1, 1, 21); tr = np.linspace(-1, 1, 2001)
+assert np.max(np.abs(spline_eval(xr, f(xr), spline_M(xr, f(xr)), tr) - f(tr))) < 0.05, "the spline handles Runge's function well"
+solution:
+import numpy as np
+
+def spline_M(x, y):
+    n = len(x) - 1
+    h = np.diff(x)
+    A = np.zeros((n + 1, n + 1))
+    r = np.zeros(n + 1)
+    A[0, 0] = A[n, n] = 1.0
+    for i in range(1, n):
+        A[i, i - 1] = h[i - 1]
+        A[i, i] = 2 * (h[i - 1] + h[i])
+        A[i, i + 1] = h[i]
+        r[i] = 6 * ((y[i + 1] - y[i]) / h[i] - (y[i] - y[i - 1]) / h[i - 1])
+    return np.linalg.solve(A, r)
+
+def spline_eval(x, y, M, t):
+    i = np.clip(np.searchsorted(x, t) - 1, 0, len(x) - 2)
+    h = x[i + 1] - x[i]; a = x[i + 1] - t; b = t - x[i]
+    return (M[i] * a**3 + M[i + 1] * b**3) / (6 * h) + (y[i] / h - M[i] * h / 6) * a + (y[i + 1] / h - M[i + 1] * h / 6) * b
+
+f = lambda x: 1 / (1 + 25 * x**2)
+x = np.linspace(-1, 1, 21)
+y = f(x)
+M = spline_M(x, y)
+t = np.linspace(-1, 1, 2001)
+print("max error of the spline:", np.max(np.abs(spline_eval(x, y, M, t) - f(t))))
+@end
+
+T: Interpolation will come back twice: integration rules in Unit 11 integrate an interpolant, and multistep ODE methods in Unit 12 extrapolate one.
+
+:: notebook 6

@@ -1,0 +1,181 @@
+title: Many linear equations: direct solvers
+intro: Linear systems are the workhorse of numerics: Newton’s method in many dimensions, least squares, splines and implicit ODE solvers all end in one. This unit turns school elimination into a reusable factorization and makes it safe.
+
+S: Isn’t solving $A x = b$ just the elimination we learned in school?
+
+T: It is. Let’s write it in matrix language, because that makes it reusable. Eliminating the entries below the first pivot means subtracting multiples $\ell_{i1} = a_{i1}/a_{11}$ of row 1 from row $i$. Collect all multipliers in a unit lower-triangular matrix $L$ and what is left after elimination in an upper-triangular $U$. Then
+$$A = L U.$$
+Solving $A x = b$ becomes two easy triangular solves: **forward substitution** $L y = b$, then **back substitution** $U x = y$. [2.1]
+
+S: What does it cost?
+
+T: The factorization needs about $\tfrac23 n^3$ operations, each triangular solve only $n^2$. So if you have many right-hand sides, factor once and reuse $L$ and $U$. That is why we never compute $A^{-1}$ explicitly.
+
+@ex 2.1 code
+title: LU decomposition and triangular solves
+prompt:
+Write `lu(A)` (no pivoting) returning `L, U` with $L$ unit lower triangular and $A = LU$. Write `forward(L, b)` and `backward(U, y)` for the triangular solves, and `lu_solve(A, b)` that combines them.
+starter:
+import numpy as np
+
+def lu(A):
+    n = len(A)
+    U = np.array(A, dtype=float)
+    L = np.eye(n)
+    for k in range(n - 1):
+        for i in range(k + 1, n):
+            # multiplier, store it in L, eliminate row i of U
+            ...
+    return L, U
+
+def forward(L, b):
+    y = np.zeros(len(b))
+    ...
+    return y
+
+def backward(U, y):
+    x = np.zeros(len(y))
+    ...
+    return x
+
+def lu_solve(A, b):
+    L, U = lu(A)
+    return backward(U, forward(L, b))
+
+A = np.array([[2., 1, 1], [4, -6, 0], [-2, 7, 2]])
+b = np.array([5., -2, 9])
+L, U = lu(A)
+print(L, U, lu_solve(A, b), sep="\n")
+check:
+import numpy as np
+A = np.array([[2., 1, 1], [4, -6, 0], [-2, 7, 2]])
+L, U = lu(A)
+assert np.allclose(L @ U, A), "L @ U must reproduce A"
+assert np.allclose(L, np.tril(L)) and np.allclose(np.diag(L), 1), "L must be unit lower triangular"
+assert np.allclose(U, np.triu(U)), "U must be upper triangular"
+assert np.allclose(lu_solve(A, np.array([5., -2, 9])), [1, 1, 2]), "the solution of the example is (1, 1, 2)"
+rng = np.random.default_rng(0)
+B = rng.random((6, 6)) + 6 * np.eye(6); c = rng.random(6)
+assert np.allclose(lu_solve(B, c), np.linalg.solve(B, c)), "lu_solve should agree with numpy on a random 6x6 system"
+solution:
+import numpy as np
+
+def lu(A):
+    n = len(A)
+    U = np.array(A, dtype=float)
+    L = np.eye(n)
+    for k in range(n - 1):
+        for i in range(k + 1, n):
+            L[i, k] = U[i, k] / U[k, k]
+            U[i, k:] -= L[i, k] * U[k, k:]
+    return L, U
+
+def forward(L, b):
+    y = np.zeros(len(b))
+    for i in range(len(b)):
+        y[i] = (b[i] - L[i, :i] @ y[:i]) / L[i, i]
+    return y
+
+def backward(U, y):
+    n = len(y)
+    x = np.zeros(n)
+    for i in range(n - 1, -1, -1):
+        x[i] = (y[i] - U[i, i + 1:] @ x[i + 1:]) / U[i, i]
+    return x
+
+def lu_solve(A, b):
+    L, U = lu(A)
+    return backward(U, forward(L, b))
+
+A = np.array([[2., 1, 1], [4, -6, 0], [-2, 7, 2]])
+b = np.array([5., -2, 9])
+L, U = lu(A)
+print(L, U, lu_solve(A, b), sep="\n")
+@end
+
+T: Now try your code on
+$$A = \begin{pmatrix} 10^{-20} & 1 \\ 1 & 1 \end{pmatrix}, \qquad b = \begin{pmatrix} 1 \\ 2 \end{pmatrix}.$$
+
+S: The exact solution is close to $(1, 1)$, but I get $(0, 1)$. The answer is garbage!
+
+T: Look at the multiplier: $\ell_{21} = 1/10^{-20} = 10^{20}$. The new entry $u_{22} = 1 - 10^{20}$ rounds to $-10^{20}$, and the $1$ is lost. A tiny pivot produces huge multipliers that swamp everything else. The matrix itself is harmless, its condition number is about 2.6. Only the algorithm failed.
+
+T: The cure is **pivoting**: before eliminating column $k$, swap the row with the largest $|a_{ik}|$ into the pivot position. Then all multipliers satisfy $|\ell_{ik}| \le 1$. Recording the swaps in a **permutation matrix** $P$ gives
+$$P A = L U.$$
+This is **partial pivoting**, and it is what `numpy.linalg.solve` does. [2.1.1]
+
+@ex 2.1.1 code
+title: LU with partial pivoting
+prompt:
+Write `lu_pivot(A)` returning `P, L, U` with $PA = LU$, choosing in each column the row with the largest absolute value as pivot. Then solve the $10^{-20}$ system above with it. (`lu_solve_p` is provided.)
+starter:
+import numpy as np
+
+def lu_pivot(A):
+    n = len(A)
+    U = np.array(A, dtype=float)
+    L = np.eye(n)
+    P = np.eye(n)
+    for k in range(n - 1):
+        p = k + np.argmax(np.abs(U[k:, k]))     # pivot row
+        # swap rows k and p in U, P and in the already computed part of L (columns < k)
+        ...
+        for i in range(k + 1, n):
+            L[i, k] = U[i, k] / U[k, k]
+            U[i, k:] -= L[i, k] * U[k, k:]
+    return P, L, U
+
+def lu_solve_p(A, b):
+    P, L, U = lu_pivot(A)
+    y = np.linalg.solve(L, P @ b)        # triangular solves, as in exercise 2.1
+    return np.linalg.solve(U, y)
+
+A = np.array([[1e-20, 1.0], [1.0, 1.0]])
+b = np.array([1.0, 2.0])
+print(lu_solve_p(A, b))
+check:
+import numpy as np
+A = np.array([[1e-20, 1.0], [1.0, 1.0]])
+assert np.allclose(lu_solve_p(A, np.array([1.0, 2.0])), [1, 1], atol=1e-14), "with pivoting the solution should be (1, 1)"
+rng = np.random.default_rng(1)
+B = rng.standard_normal((7, 7))
+P, L, U = lu_pivot(B)
+assert np.allclose(P @ B, L @ U), "P @ A must equal L @ U"
+assert np.max(np.abs(L)) <= 1 + 1e-12, "with partial pivoting all multipliers satisfy |l_ik| <= 1"
+assert np.allclose(sorted(P.sum(0)), 1) and np.allclose(P @ P.T, np.eye(7)), "P must be a permutation matrix"
+solution:
+import numpy as np
+
+def lu_pivot(A):
+    n = len(A)
+    U = np.array(A, dtype=float)
+    L = np.eye(n)
+    P = np.eye(n)
+    for k in range(n - 1):
+        p = k + np.argmax(np.abs(U[k:, k]))
+        if p != k:
+            U[[k, p]] = U[[p, k]]
+            P[[k, p]] = P[[p, k]]
+            L[[k, p], :k] = L[[p, k], :k]
+        for i in range(k + 1, n):
+            L[i, k] = U[i, k] / U[k, k]
+            U[i, k:] -= L[i, k] * U[k, k:]
+    return P, L, U
+
+def lu_solve_p(A, b):
+    P, L, U = lu_pivot(A)
+    y = np.linalg.solve(L, P @ b)
+    return np.linalg.solve(U, y)
+
+A = np.array([[1e-20, 1.0], [1.0, 1.0]])
+b = np.array([1.0, 2.0])
+print(lu_solve_p(A, b))
+hint:
+Swapping rows `k` and `p` of a NumPy array: `U[[k, p]] = U[[p, k]]`. For `L` only swap the columns already filled, `L[[k, p], :k] = L[[p, k], :k]`.
+@end
+
+S: Pivoting fixed that one. But for the Hilbert matrix from Unit 2 even pivoted LU gives bad answers.
+
+T: Right, and pivoting cannot help there. Pivoting makes the **algorithm** backward stable. The Hilbert matrix is an ill-conditioned **problem**: $\kappa(H_{12}) \approx 10^{16}$, so the forward error is about $\kappa \cdot \varepsilon$ whatever you do. Recall the bound from Unit 2. [1.5.3]
+
+T: Direct solvers cost $n^3$. For the huge sparse systems that come from PDEs, that is far too much. Next unit we go back to iteration.

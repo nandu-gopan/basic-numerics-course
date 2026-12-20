@@ -1,0 +1,297 @@
+title: How bad can errors get?
+intro: Rounding errors are tiny, but they travel. This unit measures errors, shows how one subtraction can destroy every digit, and separates a hard problem from a bad algorithm.
+
+S: $\varepsilon$ is about $10^{-16}$. So my answers are good to 16 digits, right?
+
+T: Each single rounding is that good. What matters is what happens to errors as they flow through a computation. First we need words for “how wrong”. If $\hat x$ approximates $x$, the **absolute error** is $|\hat x - x|$ and the **relative error** is $|\hat x - x| / |x|$. [1.5]
+
+S: Which one should I use?
+
+T: Relative error is the natural one in floating point, because rounding is relative. An error of $1$ is a disaster for $x = 2$ and irrelevant for $x = 10^{20}$. Absolute error matters when the size of the quantity itself is meaningless, near zero for instance, where a relative error is not even defined.
+
+@ex 1.5 code
+title: Absolute and relative error
+prompt:
+Write `errors(x, xhat)` returning the pair `(absolute, relative)`. Then compare two approximations: $22/7$ for $\pi$, and a distance of $384\,400$ km measured as $384\,399$ km. Which one has the larger absolute error, and which the larger relative error?
+starter:
+import math
+
+def errors(x, xhat):
+    absolute = ...
+    relative = ...
+    return absolute, relative
+
+print(errors(math.pi, 22/7))
+print(errors(384400, 384399))
+check:
+import math
+a, r = errors(math.pi, 22/7)
+assert abs(a - abs(22/7 - math.pi)) < 1e-15, "absolute error is |xhat - x|"
+assert abs(r - abs(22/7 - math.pi) / math.pi) < 1e-15, "relative error is |xhat - x| / |x|"
+a2, r2 = errors(384400, 384399)
+assert a2 == 1 and a2 > a and r2 < r, "the distance has the larger absolute error but the smaller relative error"
+solution:
+import math
+
+def errors(x, xhat):
+    absolute = abs(xhat - x)
+    relative = abs(xhat - x) / abs(x)
+    return absolute, relative
+
+print(errors(math.pi, 22/7))      # abs 1.3e-3, rel 4.0e-4
+print(errors(384400, 384399))     # abs 1,      rel 2.6e-6
+@end
+
+T: Now a trap. Solve $x^2 - 10^8 x + 1 = 0$ with the school formula $x_{1,2} = \tfrac{-p \pm \sqrt{p^2 - 4q}}{2}$, here $p = -10^8$, $q = 1$.
+
+S: One root is $10^8$, fine. The other one comes out as $7.45 \cdot 10^{-9}$, but it should be about $10^{-8}$. That is 25% wrong!
+
+T: Look at what happened. $\sqrt{p^2 - 4q}$ is extremely close to $|p|$, so the formula subtracts two nearly equal numbers. Both carry a relative error of about $\varepsilon$, but their difference is tiny, so that same absolute error is now huge *relative to the result*. The leading digits cancel and only rounding noise remains. This is called **extinction** (or cancellation). [1.5.1]
+
+S: How do I avoid it?
+
+T: Rewrite the formula so that the subtraction never happens. Compute the large root with the sign that *adds*: $x_1 = \tfrac{-p - \operatorname{sign}(p)\sqrt{p^2-4q}}{2}$. Then get the small one from Vieta’s rule $x_1 x_2 = q$, so $x_2 = q / x_1$. No cancellation anywhere.
+
+@ex 1.5.1 code
+title: A stable quadratic formula
+prompt:
+Write `roots_naive(p, q)` with the school formula and `roots_stable(p, q)` with the rewrite above, both for $x^2 + p x + q = 0$ and both returning `(big, small)`. For $p = -10^8$, $q = 1$ the small root is $10^{-8}$ to about 16 digits (more exactly $1.0000000000000000\ldots \cdot 10^{-8}$). Your stable version must get it to a relative error below $10^{-14}$.
+starter:
+import math
+
+def roots_naive(p, q):
+    d = math.sqrt(p * p - 4 * q)
+    return (-p + d) / 2, (-p - d) / 2
+
+def roots_stable(p, q):
+    d = math.sqrt(p * p - 4 * q)
+    big = ...
+    small = ...
+    return big, small
+
+print(roots_naive(-1e8, 1))
+print(roots_stable(-1e8, 1))
+check:
+big, small = roots_stable(-1e8, 1)
+assert abs(big - 1e8) / 1e8 < 1e-14, "the big root should be 1e8"
+assert abs(small - 1e-8) / 1e-8 < 1e-14, f"the small root should be 1e-8, got {small}"
+b2, s2 = roots_stable(1e8, 1)
+assert abs(s2 + 1e-8) / 1e-8 < 1e-14, "it should also work for positive p (roots near -1e8 and -1e-8)"
+solution:
+import math
+
+def roots_naive(p, q):
+    d = math.sqrt(p * p - 4 * q)
+    return (-p + d) / 2, (-p - d) / 2
+
+def roots_stable(p, q):
+    d = math.sqrt(p * p - 4 * q)
+    big = (-p - math.copysign(d, p)) / 2   # -p and -sign(p)*d have the same sign: no cancellation
+    small = q / big                        # Vieta: x1 * x2 = q
+    return big, small
+
+print(roots_naive(-1e8, 1))
+print(roots_stable(-1e8, 1))
+@end
+
+S: Can I tell in advance whether a problem is dangerous, before I pick a formula?
+
+T: Yes, with the **condition number**. Think of a problem as a function $y = f(x)$. Perturb the input by a relative amount $\delta$; how much does the output change, relatively? A Taylor expansion gives
+$$\frac{|f(x + \Delta x) - f(x)|}{|f(x)|} \approx \underbrace{\left|\frac{x\, f'(x)}{f(x)}\right|}_{\kappa_f(x)} \cdot \frac{|\Delta x|}{|x|}.$$
+The factor $\kappa_f(x)$ is the amplification of relative error. If $\kappa \approx 1$, input errors pass through unchanged. If $\kappa = 10^{10}$, you lose about 10 digits whatever you do. [1.5.2]
+
+S: What is $\kappa$ for subtraction, $f(x) = x - 1$?
+
+T: $\kappa = |x / (x - 1)|$, which blows up as $x \to 1$. That is extinction seen as a property of the problem.
+
+@ex 1.5.2 code
+title: Condition numbers of functions
+prompt:
+Write `cond(f, df, x)` that returns $\kappa_f(x) = |x f'(x) / f(x)|$. Use it on: $\sqrt{x}$ at $x = 2$; $\log x$ at $x = 1 + 10^{-6}$; $x - 1$ at $x = 1 + 10^{-6}$; $e^x$ at $x = 100$. Which of these are ill-conditioned?
+starter:
+import math
+
+def cond(f, df, x):
+    ...
+
+print("sqrt:", cond(math.sqrt, lambda x: 0.5 / math.sqrt(x), 2.0))
+print("log :", cond(math.log, lambda x: 1 / x, 1 + 1e-6))
+print("x-1 :", cond(lambda x: x - 1, lambda x: 1.0, 1 + 1e-6))
+print("exp :", cond(math.exp, math.exp, 100.0))
+check:
+import math
+assert abs(cond(math.sqrt, lambda x: 0.5 / math.sqrt(x), 2.0) - 0.5) < 1e-12, "sqrt always has kappa = 1/2"
+assert abs(cond(math.exp, math.exp, 100.0) - 100) < 1e-9, "exp has kappa = |x|"
+k = cond(math.log, lambda x: 1 / x, 1 + 1e-6)
+assert 0.9e6 < k < 1.1e6, "log near 1 has kappa about 1e6"
+solution:
+import math
+
+def cond(f, df, x):
+    return abs(x * df(x) / f(x))
+
+print("sqrt:", cond(math.sqrt, lambda x: 0.5 / math.sqrt(x), 2.0))   # 0.5, well conditioned
+print("log :", cond(math.log, lambda x: 1 / x, 1 + 1e-6))            # ~1e6, ill conditioned
+print("x-1 :", cond(lambda x: x - 1, lambda x: 1.0, 1 + 1e-6))      # ~1e6, ill conditioned
+print("exp :", cond(math.exp, math.exp, 100.0))                     # 100, moderate
+@end
+
+S: And for a linear system $A x = b$? There are many inputs at once.
+
+T: Then we measure sizes with **norms**. A vector norm $\|x\|$, and the **induced matrix norm** $\|A\| = \max_{x \ne 0} \|Ax\| / \|x\|$, the most $A$ can stretch a vector. If $b$ is perturbed by $\Delta b$, the solution moves by $\Delta x = A^{-1}\Delta b$, and you can show
+$$\frac{\|\Delta x\|}{\|x\|} \le \underbrace{\|A\|\,\|A^{-1}\|}_{\kappa(A)} \, \frac{\|\Delta b\|}{\|b\|}.$$
+The **condition number of the matrix** $\kappa(A)$ is always at least 1. In the 2-norm it is the ratio of the largest to the smallest singular value. [1.5.3]
+
+S: Is there a famous bad matrix?
+
+T: The Hilbert matrix $H_{ij} = 1/(i + j - 1)$. Its condition number grows like $e^{3.5 n}$. At $n = 12$ it is already about $10^{16}$, so double precision has nothing left.
+
+@ex 1.5.3 code
+title: How ill-conditioned is the Hilbert matrix?
+prompt:
+1. Write `hilbert(n)` returning the $n \times n$ Hilbert matrix as a NumPy array.
+2. Write `kappa(A)` computing $\|A\|_2 \, \|A^{-1}\|_2$ with `np.linalg.norm(..., 2)` and `np.linalg.inv`.
+3. For $n = 4, 8, 12$ solve $H x = b$ where $b = H \cdot \mathbf{1}$, so the exact solution is all ones, and print $\kappa$ next to the relative error of $x$.
+starter:
+import numpy as np
+
+def hilbert(n):
+    ...
+
+def kappa(A):
+    ...
+
+for n in (4, 8, 12):
+    H = hilbert(n)
+    b = H @ np.ones(n)
+    x = np.linalg.solve(H, b)
+    err = np.linalg.norm(x - 1) / np.linalg.norm(np.ones(n))
+    print(n, kappa(H), err)
+check:
+import numpy as np
+H = hilbert(3)
+assert np.allclose(H, [[1, 1/2, 1/3], [1/2, 1/3, 1/4], [1/3, 1/4, 1/5]]), "H[i,j] = 1/(i+j-1) with 1-based i, j"
+assert abs(kappa(hilbert(5)) / np.linalg.cond(hilbert(5)) - 1) < 1e-6, "kappa should match np.linalg.cond in the 2-norm"
+assert kappa(hilbert(8)) > 1e9, "kappa of H_8 is about 1.5e10"
+solution:
+import numpy as np
+
+def hilbert(n):
+    i = np.arange(1, n + 1)
+    return 1.0 / (i[:, None] + i[None, :] - 1)
+
+def kappa(A):
+    return np.linalg.norm(A, 2) * np.linalg.norm(np.linalg.inv(A), 2)
+
+for n in (4, 8, 12):
+    H = hilbert(n)
+    b = H @ np.ones(n)
+    x = np.linalg.solve(H, b)
+    err = np.linalg.norm(x - 1) / np.linalg.norm(np.ones(n))
+    print(n, kappa(H), err)     # the error is roughly kappa * eps
+@end
+
+S: So the quadratic formula failed because the problem was ill-conditioned?
+
+T: No, and this is the most important distinction in the course. Finding the small root of $x^2 - 10^8 x + 1$ is a perfectly **well-conditioned problem**: small changes of $p$ and $q$ barely move it. The **algorithm** we used was unstable. It routed the computation through an intermediate step, the subtraction, that is itself ill-conditioned. An algorithm is **stable** if it adds no more error than the problem’s own condition forces. [1.5.4]
+
+T: So there are two questions to ask about any computation. Is the problem well-conditioned? Is my algorithm stable? Only a yes to both gives accurate answers.
+
+@ex 1.5.4 code
+title: A good problem, a bad algorithm
+prompt:
+The function $f(x) = (1 - \cos x)/x^2$ tends to $\tfrac12$ as $x \to 0$, and its condition number there is close to 0, so evaluating it is a well-conditioned problem. Still, `f_naive` below returns garbage for small $x$.
+
+Write `f_stable(x)` using the identity $1 - \cos x = 2 \sin^2(x/2)$, which avoids the subtraction. It must be accurate to $10^{-12}$ at $x = 10^{-8}$ and $x = 10^{-3}$.
+starter:
+import math
+
+def f_naive(x):
+    return (1 - math.cos(x)) / x**2
+
+def f_stable(x):
+    ...
+
+for x in (1e-1, 1e-3, 1e-5, 1e-8):
+    print(x, f_naive(x), f_stable(x))
+check:
+import math
+assert abs(f_stable(1e-8) - 0.5) < 1e-12, "f(1e-8) should be 0.5 to 12 digits"
+exact = 0.5 - 1e-6 / 24
+assert abs(f_stable(1e-3) - exact) < 1e-12, "f(1e-3) = 1/2 - x^2/24 + ..."
+assert abs(f_stable(1.0) - (1 - math.cos(1.0))) < 1e-14, "check the formula at x = 1"
+solution:
+import math
+
+def f_naive(x):
+    return (1 - math.cos(x)) / x**2
+
+def f_stable(x):
+    s = math.sin(x / 2)
+    return 2 * s * s / x**2
+
+for x in (1e-1, 1e-3, 1e-5, 1e-8):
+    print(x, f_naive(x), f_stable(x))
+@end
+
+S: Is there a simple way to judge whether an algorithm is stable?
+
+T: Turn the question around. Instead of asking how far the computed $\hat y$ is from the true $y = f(x)$, ask: is $\hat y$ the **exact** answer for some slightly different input, $\hat y = f(x + \Delta x)$? If such a $\Delta x$ exists and is of the size of $\varepsilon$, the algorithm is **backward stable**. This is **backward error analysis**. [1.6]
+
+T: Its strength is the clean split it gives you: forward error $\lesssim$ condition number $\times$ backward error. The algorithm is responsible for the backward error, the problem for the condition number. For a linear system the backward error of a computed $\hat x$ is easy to measure through the residual: $\|b - A\hat x\| / (\|A\|\,\|\hat x\|)$.
+
+@ex 1.6 code
+title: Small residual, large error
+prompt:
+Write `backward_error(A, x, b)` $= \|b - A x\|_2 / (\|A\|_2 \|x\|_2)$ and `forward_error(x, x_true)` $= \|x - x_{true}\|_2 / \|x_{true}\|_2$. For the $10 \times 10$ Hilbert matrix with exact solution all ones, show that `np.linalg.solve` has a backward error near $\varepsilon$ although the forward error is many orders larger.
+starter:
+import numpy as np
+
+def backward_error(A, x, b):
+    ...
+
+def forward_error(x, x_true):
+    ...
+
+n = 10
+i = np.arange(1, n + 1)
+H = 1.0 / (i[:, None] + i[None, :] - 1)
+x_true = np.ones(n)
+b = H @ x_true
+x = np.linalg.solve(H, b)
+print("backward:", backward_error(H, x, b))
+print("forward :", forward_error(x, x_true))
+print("kappa*eps:", np.linalg.cond(H) * 2**-53)
+check:
+import numpy as np
+n = 10
+i = np.arange(1, n + 1)
+H = 1.0 / (i[:, None] + i[None, :] - 1)
+xt = np.ones(n); b = H @ xt; x = np.linalg.solve(H, b)
+be, fe = backward_error(H, x, b), forward_error(x, xt)
+assert be is not None and be < 1e-14, "the backward error of LU with pivoting should be around eps"
+assert fe > 1e-6, "the forward error should be large, since kappa(H_10) is about 1.6e13"
+assert abs(backward_error(np.eye(2), np.array([1.0, 1.0]), np.array([1.0, 2.0])) - 1 / np.sqrt(2)) < 1e-12, "check your formula on a small example"
+solution:
+import numpy as np
+
+def backward_error(A, x, b):
+    return np.linalg.norm(b - A @ x) / (np.linalg.norm(A, 2) * np.linalg.norm(x))
+
+def forward_error(x, x_true):
+    return np.linalg.norm(x - x_true) / np.linalg.norm(x_true)
+
+n = 10
+i = np.arange(1, n + 1)
+H = 1.0 / (i[:, None] + i[None, :] - 1)
+x_true = np.ones(n)
+b = H @ x_true
+x = np.linalg.solve(H, b)
+print("backward:", backward_error(H, x, b))
+print("forward :", forward_error(x, x_true))
+print("kappa*eps:", np.linalg.cond(H) * 2**-53)
+@end
+
+T: Two ideas will follow us all course long. First, ask how wrong the answer is: condition, error order, stability. Second, turn a hard problem into a sequence of easy ones. The next unit starts on the second.
+
+:: notebook 1

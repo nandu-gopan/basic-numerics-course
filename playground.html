@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Numerics playground</title>
+<meta name="claude:search" content="An interactive study guide for basic numerical analysis with five hands-on labs: floating point, root finding, interpolation, numerical integration and ODE solvers. Change a function, a step size or a method and watch iterates, error curves and log-log convergence plots update live. Works like a numerical methods textbook with built-in experiments, in black and white with a red accent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0d0c);--ink:light-dark(#0c0d0c,#f2f2f0);--field:light-dark(#ffd9d9,#3a0e0e);--acc:#ff0000;--mute:light-dark(#707070,#8e928f);--line:light-dark(#e7e7e7,#252825);--soft:light-dark(rgba(255,0,0,.12),rgba(255,0,0,.18));--inbg:light-dark(#fff,#0c0d0c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(28px,3.4vw,38px);margin-bottom:10px}
+h3{font-size:20px;margin:0 0 10px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding-block:clamp(22px,3vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between}
+header p{margin:8px 0 0;color:var(--mute)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:4px;overflow-x:auto;padding:8px 0}
+nav button{flex:none;font:600 15px Inter,sans-serif;color:var(--ink);background:none;border:0;border-radius:999px;padding:0 16px;min-height:44px;cursor:pointer}
+nav button[aria-selected=true]{background:var(--field)}
+nav{padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.lab[hidden]{display:none}
+.top{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);max-width:1240px;margin:0 auto}
+.panel{background:var(--field);padding:clamp(18px,2.5vw,30px);display:flex;flex-direction:column;gap:12px}
+.panel p{font-size:16px}
+.fig{padding:clamp(14px,2vw,26px) 0 0 clamp(14px,2vw,26px)}
+.topband{background:linear-gradient(90deg,var(--field) 50%,var(--bg) 50%)}
+.topband .top{background:var(--bg)}
+@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr)}.fig{padding:16px 0 0}.topband{background:var(--bg)}.panel{margin-inline:calc(-1*max(5vw,16px));padding-inline:max(5vw,16px)}}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:500}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px}
+input[type=text],select{font:16px Inter,sans-serif;color:var(--ink);background:var(--inbg);border:1.5px solid var(--ink);border-radius:8px;padding:8px 10px;min-height:44px;width:100%}
+input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+input[type=range]{width:100%;min-height:44px;accent-color:var(--ink)}
+.big{font:700 clamp(32px,4.4vw,46px)/1.05 "Space Grotesk",sans-serif;overflow-wrap:anywhere;margin-top:4px}
+.bigl{font-size:14px;font-weight:500;margin-top:6px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px;margin:0}
+.kv dt{font-weight:500}.kv dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
+.err{color:light-dark(#b3261e,#ff9a8f);font-weight:600;font-size:15px}
+.err:empty{display:none}
+svg.ch{display:block;width:100%;height:360px;overflow:visible}
+svg.cv{display:block;width:100%;height:300px;overflow:visible}
+svg text{font:13px Inter,sans-serif}
+.g{stroke:var(--line)}.ax{stroke:var(--ink);stroke-width:1.2}
+.tk{fill:var(--mute)}.at{fill:var(--mute);font-weight:500}
+.lb{font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.cap{font-size:15px;color:var(--mute);margin:8px 0 0}
+.bottom{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);max-width:1240px;margin:0 auto}
+@media(max-width:900px){.bottom{grid-template-columns:minmax(0,1fr)}}
+.notes p{font-size:16px}
+.notes ol{padding-left:22px;margin:0}.notes li{margin-bottom:8px}
+.eq{display:block;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;background:var(--soft);border-radius:6px;padding:8px 12px;margin:4px 0 12px;overflow-x:auto;white-space:nowrap}
+.bits{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;overflow-wrap:anywhere;line-height:1.5}
+.bits b{font-weight:600}.bits .bs{background:var(--ink);color:var(--bg);padding:0 2px}.bits .be{text-decoration:underline;text-underline-offset:3px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:4px}
+.fact{border-top:2px solid var(--ink);padding-top:8px}
+.fact b{display:block;font:700 22px "Space Grotesk",sans-serif;overflow-wrap:anywhere}
+.fact span{font-size:14px;color:var(--mute)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:600}th:first-child,td:first-child{text-align:left}
+tr.on td{background:var(--soft);font-weight:600}
+.tbl{max-width:1240px;margin:24px auto 0}
+.small{font-size:14px;color:var(--mute)}
+footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-block:clamp(18px,2.5vw,32px)"><div class="wrap">
+  <div><h1>Numerics playground</h1>
+  <p>Five labs on the core ideas of numerical analysis. Change a function, a step size or a method and watch the error respond.</p></div>
+</div></header>
+
+<nav aria-label="Labs"><div class="wrap" role="tablist">
+  <button role="tab" data-t="floating-point">Floating point</button>
+  <button role="tab" data-t="roots">Root finding</button>
+  <button role="tab" data-t="interpolation">Interpolation</button>
+  <button role="tab" data-t="integration">Integration</button>
+  <button role="tab" data-t="odes">ODEs</button>
+</div></nav>
+
+<!-- FLOATING POINT -->
+<section class="lab" id="floating-point">
+<div class="band topband" style="padding-block:0"><div class="top">
+  <div class="panel">
+    <h2>Floating point</h2>
+    <p>Every number is stored as the nearest of a finite set of binary fractions. See exactly what a decimal becomes.</p>
+    <label>Type a number<input type="text" id="fpx" class="mono" value="0.1" autocomplete="off"></label>
+    <div><div class="big" id="fpBig">—</div><div class="bigl">gap to the next larger double</div></div>
+    <dl class="kv">
+      <dt>Stored exactly as</dt><dd id="fpExact"></dd>
+      <dt>Relative gap</dt><dd id="fpRel"></dd>
+      <dt>Next double up</dt><dd id="fpNext"></dd>
+    </dl>
+    <div><div class="small" style="color:inherit;font-weight:500">64 bits: sign, 11 exponent bits (underlined), 52 fraction bits</div><div class="bits" id="fpBits"></div></div>
+  </div>
+  <div class="fig">
+    <div class="row">
+      <label>Experiment<select id="fpc"><option value="fd">Finite-difference derivative</option><option value="cancel">Cancellation in (1 − cos x)/x²</option></select></label>
+      <label class="fpfd">Function f(x)<input type="text" id="fpf" class="mono" value="sin(x)" autocomplete="off"></label>
+      <label class="fpfd">At x₀<input type="text" id="fpx0" class="mono" value="1" autocomplete="off"></label>
+    </div>
+    <div class="err" id="fpErr"></div>
+    <svg class="ch" id="fpC" role="img" aria-label="Error chart"></svg>
+    <p class="cap" id="fpCap"></p>
+  </div>
+</div></div>
+<div class="band"><div class="bottom">
+  <div class="notes">
+    <h3>Three numbers worth knowing</h3>
+    <div class="facts">
+      <div class="fact"><b id="fpEps"></b><span>machine epsilon ε = 2⁻⁵², the gap between 1 and the next double</span></div>
+      <div class="fact"><b id="fpSum"></b><span>what 0.1 + 0.2 evaluates to</span></div>
+      <div class="fact"><b>9007199254740992</b><span>2⁵³, beyond which not every integer is representable</span></div>
+    </div>
+    <h3 style="margin-top:24px">How it works</h3>
+    <p>A double stores <i>(−1)<sup>s</sup> · 1.f · 2<sup>e−1023</sup></i>. Spacing between neighbours grows with magnitude, so the <em>relative</em> gap stays near 10⁻¹⁶ everywhere. Each arithmetic operation is exact and then rounded:</p>
+    <span class="eq">fl(x ∘ y) = (x ∘ y)(1 + δ),  |δ| ≤ u = 2⁻⁵³ ≈ 1.1 × 10⁻¹⁶</span>
+    <p>Subtracting two nearly equal numbers keeps their absolute error but wipes out leading digits, so the relative error explodes. That is <b>cancellation</b>. A finite difference suffers it as h shrinks, while its truncation error grows as h grows:</p>
+    <span class="eq">forward error ≈ M·h/2 + 2u|f|/h  →  best h ≈ √u ≈ 10⁻⁸</span>
+    <span class="eq">central error ≈ M·h²/6 + u|f|/h  →  best h ≈ u^(1/3) ≈ 10⁻⁵</span>
+  </div>
+  <div class="notes">
+    <h3>Try this</h3>
+    <ol>
+      <li>Type 0.1, then 0.5. Why is one stored exactly and the other not?</li>
+      <li>Type 9007199254740993. Which integer is actually stored?</li>
+      <li>Type 1e300, then 1e-300. Compare the gaps and the relative gaps.</li>
+      <li>In the derivative experiment, read off the slopes on each side of the V. Which side is roundoff and which is truncation?</li>
+      <li>Switch to cancellation. Below which x does the naive formula become useless, and why does 2 sin²(x/2)/x² not suffer?</li>
+      <li>Try f(x) = exp(x) at x₀ = 10. Does the best h move? Why?</li>
+    </ol>
+  </div>
+</div></div>
+</section>
+
+<!-- ROOTS -->
+<section class="lab" id="roots" hidden>
+<div class="band topband" style="padding-block:0"><div class="top">
+  <div class="panel">
+    <h2>Root finding</h2>
+    <p>Solve f(x) = 0. Step through the iterates and watch how fast each method closes in.</p>
+    <label>Example<select id="rpre">
+      <option value="0">x³ − 2x − 5 (Wallis's cubic)</option>
+      <option value="1">cos x − x</option>
+      <option value="2">x² − 2 (√2)</option>
+      <option value="3">Triple root at 1, expanded</option>
+      <option value="4">atan x (Newton can diverge)</option>
+    </select></label>
+    <label>f(x)<input type="text" id="rf" class="mono" value="x^3 - 2*x - 5" autocomplete="off"></label>
+    <div class="row">
+      <label>a<input type="text" id="ra" class="mono" value="2" autocomplete="off"></label>
+      <label>b<input type="text" id="rb" class="mono" value="3" autocomplete="off"></label>
+      <label>Newton x₀<input type="text" id="rx0" class="mono" value="3" autocomplete="off"></label>
+    </div>
+    <label>Method<select id="rm"><option value="bisection">Bisection on [a, b]</option><option value="newton" selected>Newton from x₀</option><option value="secant">Secant from a, b</option></select></label>
+    <label><span id="rkL">Step</span><input type="range" id="rk" min="0" max="10" value="1"></label>
+    <div><div class="big" id="rBig">—</div><div class="bigl" id="rBigL">current iterate</div></div>
+    <dl class="kv"><dt>f(xₖ)</dt><dd id="rFx"></dd><dt>Error |xₖ − r|</dt><dd id="rE"></dd></dl>
+    <div class="err" id="rErr"></div>
+  </div>
+  <div class="fig">
+    <svg class="ch" id="rC" role="img" aria-label="Function and iterates"></svg>
+    <p class="cap" id="rCap"></p>
+  </div>
+</div></div>
+<div class="band"><div class="bottom">
+  <div>
+    <h3>Error by iteration, all three methods</h3>
+    <svg class="cv" id="rConv" role="img" aria-label="Convergence of the three methods"></svg>
+    <p class="cap">On a log scale a straight line is linear convergence; a curve that bends downward ever more steeply is superlinear.</p>
+  </div>
+  <div class="notes">
+    <h3>How it works</h3>
+    <p><b>Bisection</b> halves a bracket where f changes sign. It always converges, gaining one bit per step: |eₖ| ≤ (b − a)/2ᵏ⁺¹.</p>
+    <p><b>Newton</b> follows the tangent to zero. Near a simple root the error squares each step, so correct digits double:</p>
+    <span class="eq">xₖ₊₁ = xₖ − f(xₖ)/f′(xₖ),   eₖ₊₁ ≈ (f″/2f′)·eₖ²</span>
+    <p><b>Secant</b> swaps f′ for the slope through the last two points: order φ ≈ 1.618 with one new f-evaluation per step. Here f′ for Newton comes from a fourth-order difference formula.</p>
+    <p>The order column estimates p from three errors: p ≈ log(eₖ₊₁/eₖ) / log(eₖ/eₖ₋₁).</p>
+  </div>
+</div>
+<div class="tbl"><h3>Iterates of the chosen method</h3><div class="scroll"><table id="rT"></table></div></div>
+<div class="bottom" style="margin-top:28px"><div class="notes">
+  <h3>Try this</h3>
+  <ol>
+    <li>On Wallis's cubic, check that Newton's order column approaches 2 and the secant's approaches 1.6.</li>
+    <li>Pick the triple root. Newton slows to linear with ratio 2/3, and nothing gets past about 10⁻⁵. Why does roundoff stop it there?</li>
+    <li>Pick atan x and set x₀ to 1.3, then 1.4. Find where Newton starts to diverge.</li>
+    <li>Give bisection a bracket with no sign change and read what happens.</li>
+  </ol>
+</div></div>
+</div>
+</section>
+
+<!-- INTERPOLATION -->
+<section class="lab" id="interpolation" hidden>
+<div class="band topband" style="padding-block:0"><div class="top">
+  <div class="panel">
+    <h2>Interpolation</h2>
+    <p>Fit a curve through n samples of f. Where you put the samples matters as much as how many.</p>
+    <label>Example<select id="ipre">
+      <option value="0">Runge: 1/(1 + 25x²)</option>
+      <option value="1">|x|</option>
+      <option value="2">sin(πx)</option>
+      <option value="3">tanh(10x)</option>
+      <option value="4">exp(x)</option>
+    </select></label>
+    <label>f(x)<input type="text" id="if" class="mono" value="1/(1 + 25*x^2)" autocomplete="off"></label>
+    <div class="row">
+      <label>a<input type="text" id="ia" class="mono" value="-1" autocomplete="off"></label>
+      <label>b<input type="text" id="ib" class="mono" value="1" autocomplete="off"></label>
+    </div>
+    <label><span id="inL">Nodes</span><input type="range" id="in" min="2" max="40" value="11"></label>
+    <div class="row">
+      <label>Nodes at<select id="inode"><option value="equi">Equal spacing</option><option value="cheb">Chebyshev points</option></select></label>
+      <label>Interpolant<select id="imeth"><option value="poly">Polynomial</option><option value="spline">Cubic spline</option><option value="lin">Piecewise linear</option></select></label>
+    </div>
+    <div><div class="big" id="iBig">—</div><div class="bigl">largest error on [a, b]</div></div>
+    <div class="err" id="iErr"></div>
+  </div>
+  <div class="fig">
+    <svg class="ch" id="iC" role="img" aria-label="Function and interpolant"></svg>
+    <p class="cap" id="iCap"></p>
+  </div>
+</div></div>
+<div class="band"><div class="bottom">
+  <div>
+    <h3>Largest error as nodes are added</h3>
+    <svg class="cv" id="iConv" role="img" aria-label="Error versus number of nodes"></svg>
+    <p class="cap">Equally spaced polynomial interpolation of Runge's function gets worse with more nodes; Chebyshev nodes fix it.</p>
+  </div>
+  <div class="notes">
+    <h3>How it works</h3>
+    <p>Through n points there is exactly one polynomial of degree ≤ n − 1. Its error is</p>
+    <span class="eq">f(x) − p(x) = f⁽ⁿ⁾(ξ)/n! · ∏ (x − xⱼ)</span>
+    <p>With equal spacing the node product is huge near the ends, which causes the <b>Runge phenomenon</b>. Chebyshev points xⱼ = cos((2j+1)π/2n) cluster at the ends and minimise the largest |∏|, so for smooth f the error falls geometrically. Polynomials here are evaluated with the stable barycentric formula.</p>
+    <p>A <b>natural cubic spline</b> joins cubics with matching first and second derivatives and f″ = 0 at the ends. It never oscillates wildly, and its error is O(h⁴) in the interior.</p>
+  </div>
+</div>
+<div class="bottom" style="margin-top:28px"><div class="notes">
+  <h3>Try this</h3>
+  <ol>
+    <li>Runge with 15 equally spaced nodes, then switch to Chebyshev. How many digits do you gain?</li>
+    <li>On the error plot, compare the spline's slope with 4 on a log-log scale (it is drawn on a linear n axis, so judge it by decades gained per doubling).</li>
+    <li>Try |x|. Why does every method converge slowly, and why does Chebyshev still win?</li>
+    <li>Try exp(x) with 40 equally spaced nodes. The error stops falling and rises again. Is that Runge, or roundoff?</li>
+  </ol>
+</div></div>
+</div>
+</section>
+
+<!-- INTEGRATION -->
+<section class="lab" id="integration" hidden>
+<div class="band topband" style="padding-block:0"><div class="top">
+  <div class="panel">
+    <h2>Integration</h2>
+    <p>Approximate the area under f with n panels and see how each rule's error shrinks as n doubles.</p>
+    <label>Example<select id="qpre">
+      <option value="0">4/(1 + x²) on [0, 1], equals π</option>
+      <option value="1">exp(−x²) on [0, 2]</option>
+      <option value="2">sin x on [0, π]</option>
+      <option value="3">√x on [0, 1]</option>
+      <option value="4">exp(cos x) over a full period</option>
+    </select></label>
+    <label>f(x)<input type="text" id="qf" class="mono" value="4/(1 + x^2)" autocomplete="off"></label>
+    <div class="row">
+      <label>a<input type="text" id="qa" class="mono" value="0" autocomplete="off"></label>
+      <label>b<input type="text" id="qb" class="mono" value="1" autocomplete="off"></label>
+    </div>
+    <label><span id="qnL">Panels</span><input type="range" id="qn" min="1" max="64" value="4"></label>
+    <label>Rule<select id="qm"><option value="mid">Midpoint</option><option value="trap">Trapezoid</option><option value="simp" selected>Simpson</option><option value="gauss">Gauss, 2 points per panel</option></select></label>
+    <div><div class="big" id="qBig">—</div><div class="bigl">estimate</div></div>
+    <dl class="kv"><dt>Reference</dt><dd id="qRef"></dd><dt>Error</dt><dd id="qE"></dd><dt>Observed order</dt><dd id="qP"></dd></dl>
+    <div class="err" id="qErr"></div>
+  </div>
+  <div class="fig">
+    <svg class="ch" id="qC" role="img" aria-label="Function and quadrature shapes"></svg>
+    <p class="cap" id="qCap"></p>
+  </div>
+</div></div>
+<div class="band"><div class="bottom">
+  <div>
+    <h3>Error against number of panels</h3>
+    <svg class="cv" id="qConv" role="img" aria-label="Quadrature error versus panels"></svg>
+    <p class="cap">On log-log axes the slope is the order: −2 for midpoint and trapezoid, −4 for Simpson and 2-point Gauss, until roundoff near 10⁻¹⁶.</p>
+  </div>
+  <div class="notes">
+    <h3>How it works</h3>
+    <p>Each rule integrates a simple interpolant exactly on each panel of width h = (b − a)/n.</p>
+    <span class="eq">trapezoid: E ≈ −(b − a)·h²·f″/12</span>
+    <span class="eq">midpoint:  E ≈ +(b − a)·h²·f″/24</span>
+    <span class="eq">Simpson:   E ≈ −(b − a)·h⁴·f⁽⁴⁾/180</span>
+    <p>Midpoint is about twice as accurate as trapezoid with opposite sign, which is why Simpson = (2·mid + trap)/3 cancels the h² term. <b>Gauss</b> picks node positions as well as weights, so 2 points per panel are exact for cubics. The observed order is log₂ of the error ratio between n and 2n panels.</p>
+  </div>
+</div>
+<div class="bottom" style="margin-top:28px"><div class="notes">
+  <h3>Try this</h3>
+  <ol>
+    <li>For 4/(1 + x²), how many Simpson panels give π to 10 digits? How many trapezoid panels would that take?</li>
+    <li>Try √x. Why does every rule drop to about order 1.5?</li>
+    <li>Try exp(cos x) over a full period. The trapezoid rule converges faster than any power of h. Why?</li>
+    <li>Set an odd n with Simpson selected. The page rounds up to an even count. Why does Simpson need pairs?</li>
+  </ol>
+</div></div>
+</div>
+</section>
+
+<!-- ODES -->
+<section class="lab" id="odes" hidden>
+<div class="band topband" style="padding-block:0"><div class="top">
+  <div class="panel">
+    <h2>ODEs</h2>
+    <p>Step y′ = f(t, y) from t = 0 to T. Compare accuracy per step and stability on a stiff problem.</p>
+    <label>Example<select id="opre">
+      <option value="0">Forced decay: cos t − y</option>
+      <option value="1">Logistic growth: y(1 − y)</option>
+      <option value="2">Exponential decay: −2y</option>
+      <option value="3">Stiff: −50(y − cos t)</option>
+      <option value="4">Blow-up: y², exact 1/(1 − t)</option>
+    </select></label>
+    <label>f(t, y)<input type="text" id="of" class="mono" value="cos(t) - y" autocomplete="off"></label>
+    <div class="row">
+      <label>y(0)<input type="text" id="oy0" class="mono" value="0" autocomplete="off"></label>
+      <label>T<input type="text" id="oT" class="mono" value="10" autocomplete="off"></label>
+    </div>
+    <label><span id="oNL">Steps</span><input type="range" id="oN" min="2" max="200" value="20"></label>
+    <label>Highlight<select id="om"><option value="euler" selected>Euler</option><option value="heun">Heun (RK2)</option><option value="rk4">Runge–Kutta 4</option><option value="beuler">Backward Euler</option></select></label>
+    <div><div class="big" id="oBig">—</div><div class="bigl" id="oBigL">error at T</div></div>
+    <div class="err" id="oErr"></div>
+  </div>
+  <div class="fig">
+    <svg class="ch" id="oC" role="img" aria-label="Solutions by each method"></svg>
+    <p class="cap" id="oCap"></p>
+  </div>
+</div></div>
+<div class="band"><div class="bottom">
+  <div>
+    <h3>Error at T against number of steps</h3>
+    <svg class="cv" id="oConv" role="img" aria-label="ODE error versus steps"></svg>
+    <p class="cap">Slopes: −1 for both Euler methods, −2 for Heun, −4 for RK4. Dots missing on the left mean the method blew up.</p>
+  </div>
+  <div class="notes">
+    <h3>How it works</h3>
+    <span class="eq">Euler:          yₙ₊₁ = yₙ + h·f(tₙ, yₙ)</span>
+    <span class="eq">Backward Euler: yₙ₊₁ = yₙ + h·f(tₙ₊₁, yₙ₊₁)</span>
+    <p>Local error per step is O(h<sup>p+1</sup>), and about 1/h steps add up to a global error O(h<sup>p</sup>). Heun averages two slopes (p = 2); RK4 combines four (p = 4).</p>
+    <p><b>Stability</b> is a separate question. On y′ = λy, Euler multiplies by (1 + hλ) each step, so for λ = −50 it needs h &lt; 2/50 or it explodes. Backward Euler multiplies by 1/(1 − hλ), stable for every h &gt; 0. It solves an equation each step (here with Newton), which is why stiff solvers are implicit.</p>
+  </div>
+</div>
+<div class="bottom" style="margin-top:28px"><div class="notes">
+  <h3>Try this</h3>
+  <ol>
+    <li>Halve h on forced decay. By what factor does each method's error shrink?</li>
+    <li>Pick the stiff problem. Find the step count where Euler stops exploding, and compare it with h = 2/50.</li>
+    <li>On the stiff problem with 20 steps, backward Euler is smooth but RK4 explodes. Higher order is not the same as more stable.</li>
+    <li>Pick the blow-up problem and push T to 0.99. Which method notices the singularity first?</li>
+  </ol>
+</div></div>
+</div>
+</section>
+
+<footer class="band"><div class="wrap">Expressions accept + − * / ^, parentheses, pi, e and sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, exp, log (natural), log10, sqrt, cbrt, abs. Reference values come from high-accuracy runs inside the page.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+
+/* ---------- expression parser ---------- */
+const FN={sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,exp:Math.exp,log:Math.log,ln:Math.log,log10:Math.log10,sqrt:Math.sqrt,cbrt:Math.cbrt,abs:Math.abs,floor:Math.floor,sign:Math.sign};
+const CONST={pi:Math.PI,e:Math.E};
+function compile(src,names){
+  src=String(src).trim();
+  if(!src)throw Error('Enter an expression');
+  const toks=[],re=/\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)|(\*\*|[-+*/^(),]))/y;
+  re.lastIndex=0;
+  while(re.lastIndex<src.length){
+    const at=re.lastIndex,m=re.exec(src);
+    if(!m)throw Error('Unexpected "'+src.slice(at,at+1).trim()+'"');
+    if(m[1]!==undefined)toks.push({t:'n',v:parseFloat(m[1])});
+    else if(m[2]!==undefined)toks.push({t:'i',v:m[2]});
+    else toks.push({t:'o',v:m[3]==='**'?'^':m[3]});
+  }
+  let p=0;
+  const peek=()=>toks[p],eat=v=>{const t=toks[p];if(t&&t.t==='o'&&t.v===v){p++;return true}return false};
+  function expr(){let a=term();for(;;){if(eat('+')){const l=a,r=term();a=e=>l(e)+r(e)}else if(eat('-')){const l=a,r=term();a=e=>l(e)-r(e)}else return a}}
+  function term(){let a=unary();for(;;){const t=peek();
+    if(t&&t.v==='*'&&t.t==='o'){p++;const l=a,r=unary();a=e=>l(e)*r(e)}
+    else if(t&&t.v==='/'&&t.t==='o'){p++;const l=a,r=unary();a=e=>l(e)/r(e)}
+    else if(t&&(t.t==='n'||t.t==='i'||(t.t==='o'&&t.v==='('))){const l=a,r=power();a=e=>l(e)*r(e)}
+    else return a}}
+  function unary(){if(eat('-')){const a=unary();return e=>-a(e)}if(eat('+'))return unary();return power()}
+  function power(){const b=atom();if(eat('^')){const x=unary();return e=>Math.pow(b(e),x(e))}return b}
+  function atom(){const t=toks[p++];if(!t)throw Error('Expression ends too early');
+    if(t.t==='n'){const v=t.v;return()=>v}
+    if(t.t==='i'){
+      if(names.includes(t.v)){const k=t.v;return e=>e[k]}
+      const n=t.v.toLowerCase();
+      if(n in FN){if(!eat('('))throw Error(t.v+' needs parentheses');const f=FN[n],a=expr();if(!eat(')'))throw Error('Missing )');return e=>f(a(e))}
+      if(n in CONST){const v=CONST[n];return()=>v}
+      throw Error('Unknown name "'+t.v+'"'+(names.length?' (use '+names.join(', ')+')':''));
+    }
+    if(t.v==='('){const a=expr();if(!eat(')'))throw Error('Missing )');return a}
+    throw Error('Unexpected "'+t.v+'"');
+  }
+  const f=expr();
+  if(p<toks.length)throw Error('Unexpected "'+toks[p].v+'"');
+  return f;
+}
+const fx=s=>{const c=compile(s,['x']);return x=>c({x})};
+const fty=s=>{const c=compile(s,['t','y']);return (t,y)=>c({t,y})};
+const num=(s,what)=>{let v;try{v=compile(s,[])({})}catch(e){throw Error(what+': '+e.message)}if(!isFinite(v))throw Error(what+' is not a finite number');return v};
+
+/* ---------- formatting ---------- */
+const fmt=(v,d=6)=>{if(!isFinite(v))return String(v);if(v===0)return '0';const a=Math.abs(v);if(a>=1e-3&&a<1e6)return String(+v.toPrecision(d));return v.toExponential(d-1).replace(/\.?0+e/,'e').replace('e+','e')};
+const nice=v=>isFinite(v)&&Math.abs(v)>=.01&&Math.abs(v)<1e4?String(+v.toPrecision(3)):sci(v,2);
+const sci=(v,d=2)=>!isFinite(v)?String(v):v===0?'0':v.toExponential(d).replace('e+','e');
+const SUP={'-':'⁻','0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹'};
+const pow10=k=>'10'+String(k).replace(/./g,c=>SUP[c]||c);
+
+/* ---------- SVG plotting ---------- */
+let clipN=0;
+function ext(a){let lo=Infinity,hi=-Infinity;for(const v of a){if(v<lo)lo=v;if(v>hi)hi=v}if(lo===Infinity)return[0,1];if(lo===hi){lo-=.5;hi+=.5}return[lo,hi]}
+function ticks(a,b,lg){
+  if(lg){const lo=Math.ceil(a-1e-9),hi=Math.floor(b+1e-9),st=Math.max(1,Math.ceil((hi-lo+1)/7)),r=[];for(let k=lo;k<=hi;k+=st)r.push(k);return r}
+  const s0=(b-a)/5,p=10**Math.floor(Math.log10(s0)),f=s0/p,st=(f<1.5?1:f<3?2:f<7?5:10)*p,r=[];
+  for(let v=Math.ceil(a/st)*st;v<=b+st*1e-9;v+=st)r.push(Math.abs(v)<st*1e-9?0:v);return r;
+}
+function plot(svg,o){
+  svg._o=o;const W=svg.clientWidth;if(!W)return;const H=svg.clientHeight||320;
+  const m={l:60,r:12,t:24,b:40},L=o.xlog?Math.log10:v=>v,LY=o.ylog?Math.log10:v=>v;
+  const okx=v=>isFinite(v)&&(!o.xlog||v>0),oky=v=>isFinite(v)&&(!o.ylog||v>0);
+  const xs=[],ys=[];
+  for(const s of o.series)for(const[x,y]of s.pts){if(okx(x))xs.push(L(x));if(oky(y)&&okx(x)&&!s.nofit)ys.push(LY(y))}
+  let [x0,x1]=o.xr?o.xr.map(L):ext(xs),[y0,y1]=o.yr?o.yr.map(LY):ext(ys);
+  if(!o.yr){if(o.ylim){y0=Math.max(y0,LY(o.ylim[0]));y1=Math.min(y1,LY(o.ylim[1]))}const pd=(y1-y0)*.06;y0-=pd;y1+=pd;if(!(y1>y0)){y0-=1;y1+=1}}
+  if(!(x1>x0)){x0-=1;x1+=1}
+  const pw=W-m.l-m.r,ph=H-m.t-m.b;
+  const PX=v=>m.l+(v-x0)/(x1-x0)*pw,PY=v=>m.t+ph-(v-y0)/(y1-y0)*ph;
+  const X=v=>PX(L(v)),Y=v=>{const q=PY(LY(v));return Math.max(-2*H,Math.min(3*H,q))};
+  const id='clip'+(++clipN);
+  let s=`<defs><clipPath id="${id}"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath></defs>`;
+  for(const t of ticks(x0,x1,o.xlog)){const px=PX(t);s+=`<line class="g" x1="${px}" x2="${px}" y1="${m.t}" y2="${m.t+ph}"/><text class="tk" x="${px}" y="${m.t+ph+18}" text-anchor="middle">${o.xlog?pow10(t):fmt(t,4)}</text>`}
+  for(const t of ticks(y0,y1,o.ylog)){const py=PY(t);s+=`<line class="g" x1="${m.l}" x2="${m.l+pw}" y1="${py}" y2="${py}"/><text class="tk" x="${m.l-8}" y="${py+4}" text-anchor="end">${o.ylog?pow10(t):fmt(t,4)}</text>`}
+  if(!o.ylog&&y0<0&&y1>0)s+=`<line class="ax" x1="${m.l}" x2="${m.l+pw}" y1="${PY(0)}" y2="${PY(0)}"/>`;
+  s+=`<line class="ax" x1="${m.l}" x2="${m.l+pw}" y1="${m.t+ph}" y2="${m.t+ph}"/>`;
+  s+=`<g clip-path="url(#${id})">`;
+  for(const sh of o.shapes||[]){const pts=sh.pts.filter(([x,y])=>okx(x)&&oky(y)).map(([x,y])=>X(x).toFixed(1)+','+Y(y).toFixed(1)).join(' ');s+=`<polygon points="${pts}" style="fill:${sh.fill||'var(--soft)'};stroke:${sh.stroke||'var(--acc)'};stroke-width:1"/>`}
+  const labels=[];
+  for(const se of o.series){
+    let d='',pen=false;
+    for(const[x,y]of se.pts){if(okx(x)&&oky(y)){d+=(pen?'L':'M')+X(x).toFixed(1)+' '+Y(y).toFixed(1);pen=true}else pen=false}
+    if(se.line!==false&&d)s+=`<path d="${d}" style="fill:none;stroke:${se.c};stroke-width:${se.w||2};${se.d?'stroke-dasharray:'+se.d+';':''}stroke-linejoin:round;stroke-linecap:round"/>`;
+    if(se.dots)for(const[x,y]of se.pts)if(okx(x)&&oky(y))s+=`<circle cx="${X(x).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="${se.r||3.5}" style="fill:${se.dotfill||se.c};stroke:var(--bg);stroke-width:1.5"/>`;
+    if(se.label){const P=se.pts,start=Math.round((se.lp??1)*(P.length-1));
+      for(let i=start;i>=0;i--){const[x,y]=P[i];if(okx(x)&&oky(y)&&LY(y)>=y0&&LY(y)<=y1&&L(x)>=x0&&L(x)<=x1){labels.push({x:X(x),y:Y(y),t:se.label,c:se.c,a:se.la});break}}}
+  }
+  s+='</g>';
+  for(const lb of labels){const anchor=lb.x>m.l+pw*.6?'end':'start',dx=anchor==='end'?-6:6;let ly=lb.y+(lb.a==='below'?18:-9);ly=Math.max(m.t+12,Math.min(m.t+ph-6,ly));
+    s+=`<text class="lb" x="${lb.x+dx}" y="${ly}" text-anchor="${anchor}" style="fill:${lb.c}">${lb.t}</text>`}
+  if(o.xlabel)s+=`<text class="at" x="${m.l+pw}" y="${H-4}" text-anchor="end">${o.xlabel}</text>`;
+  if(o.ylabel)s+=`<text class="at" x="${m.l-56}" y="${m.t-10}">${o.ylabel}</text>`;
+  svg.innerHTML=s;
+}
+const ro=new ResizeObserver(es=>{for(const e of es)if(e.target._o)plot(e.target,e.target._o)});
+document.querySelectorAll('svg').forEach(s=>ro.observe(s));
+const C={ink:'var(--ink)',acc:'var(--acc)',mute:'var(--mute)'};
+const logspace=(a,b,n)=>Array.from({length:n},(_,i)=>10**(a+(b-a)*i/(n-1)));
+const linspace=(a,b,n)=>Array.from({length:n},(_,i)=>a+(b-a)*i/(n-1));
+
+/* ---------- floating point ---------- */
+const dv=new DataView(new ArrayBuffer(8));
+function bitsOf(x){dv.setFloat64(0,x);return dv.getBigUint64(0)}
+function exactDec(x){
+  if(!isFinite(x))return String(x);
+  const b=bitsOf(x),neg=b>>63n,ex=Number((b>>52n)&0x7ffn),man=b&((1n<<52n)-1n);
+  const m=ex?man|(1n<<52n):man,e=ex?ex-1075:-1074;let s;
+  if(m===0n)s='0';
+  else if(e>=0)s=(m<<BigInt(e)).toString();
+  else{const k=-e,d=(m*5n**BigInt(k)).toString().padStart(k+1,'0');s=(d.slice(0,-k)+'.'+d.slice(-k)).replace(/0+$/,'').replace(/\.$/,'')}
+  if(s.length>80){const i=s.search(/[1-9]/);s=s.slice(0,Math.max(i+60,70))+'…'}
+  return (neg?'−':'')+s;
+}
+function nextUp(x){if(x===Infinity)return x;if(x===0)return Number.MIN_VALUE;let b=bitsOf(x);b=x>0?b+1n:b-1n;dv.setBigUint64(0,b);return dv.getFloat64(0)}
+function dref(f,x){let h=.1*(1+Math.abs(x));const T=[];for(let i=0;i<6;i++){T[i]=[(f(x+h)-f(x-h))/(2*h)];for(let j=1;j<=i;j++){const p=4**j;T[i][j]=(p*T[i][j-1]-T[i-1][j-1])/(p-1)}h/=2}return T[5][5]}
+$('fpEps').textContent=Number.EPSILON.toExponential(4)+'…';
+$('fpSum').textContent=String(0.1+0.2);
+function fpLab(){
+  const s=$('fpx').value.trim();let x=s===''?NaN:Number(s);
+  if(isNaN(x)){try{x=compile(s,[])({})}catch(e){x=NaN}}
+  if(!isFinite(x)){$('fpBig').textContent='—';$('fpExact').textContent='Enter a finite number';$('fpRel').textContent=$('fpNext').textContent='';$('fpBits').textContent=''}
+  else{const up=nextUp(x),gap=up-x;$('fpBig').textContent=sci(gap,3);$('fpRel').textContent=x?sci(gap/Math.abs(x),2):'—';$('fpExact').textContent=exactDec(x);$('fpNext').textContent=exactDec(up);
+    const b=bitsOf(x).toString(2).padStart(64,'0');$('fpBits').innerHTML=`<span class="bs">${b[0]}</span> <span class="be">${b.slice(1,12)}</span> ${b.slice(12)}`}
+  const mode=$('fpc').value;document.querySelectorAll('.fpfd').forEach(e=>e.hidden=mode!=='fd');$('fpErr').textContent='';
+  if(mode==='fd'){
+    let f,x0;try{f=fx($('fpf').value);x0=num($('fpx0').value,'x₀')}catch(e){$('fpErr').textContent=e.message;return}
+    const d=dref(f,x0);if(!isFinite(d)){$('fpErr').textContent='f is not differentiable there';return}
+    const F=[],Ce=[];for(let k=0;k<=64;k++){const h=10**(-k/4);F.push([h,Math.abs((f(x0+h)-f(x0))/h-d)]);Ce.push([h,Math.abs((f(x0+h)-f(x0-h))/(2*h)-d)])}
+    const best=a=>a.filter(p=>p[1]>0).reduce((m,p)=>p[1]<m[1]?p:m,[1,Infinity]);
+    const bf=best(F),bc=best(Ce);
+    plot($('fpC'),{xlog:1,ylog:1,ylim:[1e-17,1e3],xlabel:'step size h',ylabel:'error in the derivative',series:[
+      {pts:F,c:C.acc,w:2.5,label:'forward (f(x+h) − f(x))/h',lp:.3,la:'below'},
+      {pts:Ce,c:C.ink,w:2.5,label:'central (f(x+h) − f(x−h))/2h',lp:.05}]});
+    $('fpCap').textContent=`Best forward step h ≈ ${sci(bf[0],0)} gives error ${sci(bf[1],1)}. Best central step h ≈ ${sci(bc[0],0)} gives ${sci(bc[1],1)}. Right of the dip, truncation error falls as h shrinks; left of it, roundoff grows like u/h.`;
+  }else{
+    const xs=logspace(-9,0,500);
+    plot($('fpC'),{xlog:1,yr:[-.05,1.15],xlabel:'x',ylabel:'computed value (true value ≈ 0.5)',series:[
+      {pts:xs.map(x=>[x,(1-Math.cos(x))/(x*x)]),c:C.acc,w:1.6,label:'naive (1 − cos x)/x²',lp:.12},
+      {pts:xs.map(x=>[x,2*Math.sin(x/2)**2/(x*x)]),c:C.ink,w:2.5,label:'stable 2 sin²(x/2)/x²',lp:.85}]});
+    $('fpCap').textContent='As x shrinks, cos x rounds to a number within a few ulps of 1, so 1 − cos x keeps only a few correct bits and then becomes exactly 0. The rewritten formula never subtracts nearly equal numbers.';
+  }
+}
+
+/* ---------- roots ---------- */
+const RP=[['x^3 - 2*x - 5','2','3','3'],['cos(x) - x','0','1','1'],['x^2 - 2','1','2','1'],['x^3 - 3*x^2 + 3*x - 1','0','1.7','2'],['atan(x)','-1','2','1.3']];
+function bis(f,a,b){let fa=f(a),fb=f(b);if(!(fa*fb<=0))return{it:[],err:'Bisection needs f(a) and f(b) to have opposite signs.'};const it=[];
+  for(let i=0;i<64;i++){const m=(a+b)/2,fm=f(m);it.push({x:m,a,b});if(fm===0||!(m>a&&m<b))break;if(fa*fm<0){b=m;fb=fm}else{a=m;fa=fm}}return{it}}
+function newt(f,x){const it=[{x}];for(let i=0;i<50;i++){const fv=f(x);if(fv===0||!isFinite(fv))break;const h=1e-3*(1+Math.abs(x)),d=(f(x-2*h)-8*f(x-h)+8*f(x+h)-f(x+2*h))/(12*h);if(d===0||!isFinite(d))return{it,err:'Newton stopped: f′ is zero at an iterate.'};const nx=x-fv/d;it.push({x:nx});if(!isFinite(nx)||Math.abs(nx)>1e12)return{it,err:'Newton diverged.'};if(Math.abs(nx-x)<=2e-16*Math.abs(x))break;x=nx}return{it}}
+function sec(f,a,b){const it=[{x:a},{x:b}];let x0=a,x1=b,f0=f(a),f1=f(b);for(let i=0;i<50;i++){if(f1===0||f1===f0||!isFinite(f1))break;const x2=x1-f1*(x1-x0)/(f1-f0);it.push({x:x2});if(!isFinite(x2)||Math.abs(x2)>1e12)return{it,err:'Secant diverged.'};if(Math.abs(x2-x1)<=2e-16*Math.abs(x1))break;x0=x1;f0=f1;x1=x2;f1=f(x2)}return{it}}
+function rootLab(e){
+  $('rErr').textContent='';
+  let f,a,b,x0;try{f=fx($('rf').value);a=num($('ra').value,'a');b=num($('rb').value,'b');x0=num($('rx0').value,'x₀')}catch(er){$('rErr').textContent=er.message;return}
+  if(a>b)[a,b]=[b,a];
+  const runs={bisection:bis(f,a,b),newton:newt(f,x0),secant:sec(f,a,b)};
+  let r=NaN,bf=Infinity;for(const k in runs){const it=runs[k].it;if(!it.length)continue;const x=it[it.length-1].x,v=Math.abs(f(x));if(isFinite(x)&&v<bf){bf=v;r=x}}
+  const meth=$('rm').value,run=runs[meth],it=run.it;
+  if(run.err)$('rErr').textContent=run.err;
+  const rk=$('rk');rk.max=Math.max(0,it.length-1);  let k=Math.min(+rk.value,it.length-1);if(k<0)k=0;
+  $('rkL').textContent=it.length?`Step ${k} of ${it.length-1}`:'Step';
+  const errs=it.map(p=>Math.abs(p.x-r));
+  if(it.length){const xk=it[k].x;$('rBig').textContent=xk.toPrecision(16).replace(/\.?0+$/,'');$('rBigL').textContent='x'+String(k).replace(/./g,c=>'₀₁₂₃₄₅₆₇₈₉'[c])+', current iterate';$('rFx').textContent=sci(f(xk),3);$('rE').textContent=sci(errs[k],3)}
+  else{$('rBig').textContent='—';$('rFx').textContent=$('rE').textContent=''}
+  // plot window
+  let lo=Math.min(a,x0),hi=Math.max(a,b,x0);if(isFinite(r)){lo=Math.min(lo,r);hi=Math.max(hi,r)}const sp=(hi-lo)||1;lo-=.18*sp;hi+=.18*sp;
+  const xs=linspace(lo,hi,500),fv=xs.map(f),sorted=fv.filter(isFinite).sort((p,q)=>p-q);
+  let y0=sorted[Math.floor(sorted.length*.01)]??-1,y1=sorted[Math.floor(sorted.length*.99)]??1;y0=Math.min(y0,0);y1=Math.max(y1,0);const ps=(y1-y0)*.08||1;y0-=ps;y1+=ps;
+  const series=[{pts:xs.map((x,i)=>[x,fv[i]]),c:C.ink,w:2.5,label:'f(x)',lp:.97}],shapes=[];
+  const P=it.slice(0,k+1);
+  if(P.length){
+    const cur=it[k];
+    if(meth==='bisection')shapes.push({pts:[[cur.a,y0],[cur.b,y0],[cur.b,y1],[cur.a,y1]]});
+    const nx=it[k+1];
+    if(nx&&meth==='newton')series.push({pts:[[cur.x,f(cur.x)],[nx.x,0]],c:C.acc,w:2,d:'6 4'});
+    if(nx&&meth==='secant'&&k>=1)series.push({pts:[[it[k-1].x,f(it[k-1].x)],[cur.x,f(cur.x)],[nx.x,0]],c:C.acc,w:2,d:'6 4'});
+    series.push({pts:P.map(p=>[p.x,0]),c:C.mute,line:false,dots:1,r:3.5});
+    series.push({pts:[[cur.x,f(cur.x)]],c:C.acc,line:false,dots:1,r:6,label:'x'+String(k).replace(/./g,c=>'₀₁₂₃₄₅₆₇₈₉'[c])});
+    series.push({pts:[[cur.x,0]],c:C.ink,line:false,dots:1,r:5});
+  }
+  plot($('rC'),{xr:[lo,hi],yr:[y0,y1],xlabel:'x',series,shapes});
+  $('rCap').textContent=meth==='bisection'?'The shaded band is the current bracket; its midpoint is the next iterate.':meth==='newton'?'The dashed tangent at xₖ meets the axis at the next iterate.':'The dashed line through the last two points meets the axis at the next iterate.';
+  // convergence
+  const cs=[['bisection',C.mute,'bisection',.55],['secant',C.acc,'secant',1],['newton',C.ink,'Newton',1]].map(([m,c,l,lp])=>({pts:runs[m].it.map((p,i)=>[i,Math.abs(p.x-r)]),c,w:m===meth?3:1.8,dots:1,r:m===meth?4:3,label:l,lp,la:m==='newton'?'below':undefined}));
+  plot($('rConv'),{ylog:1,ylim:[1e-17,1e6],xlabel:'iteration k',ylabel:'|xₖ − r|',series:cs});
+  // table
+  let h='<thead><tr><th>k</th><th>xₖ</th><th>f(xₖ)</th><th>|eₖ|</th><th>order p</th></tr></thead><tbody>';
+  it.forEach((p,i)=>{let q='';if(i>=1&&i+1<it.length){const e0=errs[i-1],e1=errs[i],e2=errs[i+1];if(e0>0&&e1>0&&e2>0&&e2>1e-14*(1+Math.abs(r))&&e1<e0)q=(Math.log(e2/e1)/Math.log(e1/e0)).toFixed(2)}
+    h+=`<tr${i===k?' class="on"':''}><td>${i}</td><td>${p.x.toPrecision(16)}</td><td>${sci(f(p.x),2)}</td><td>${sci(errs[i],2)}</td><td>${q}</td></tr>`});
+  $('rT').innerHTML=h+'</tbody>';
+}
+
+/* ---------- interpolation ---------- */
+const IP=[['1/(1 + 25*x^2)','-1','1'],['abs(x)','-1','1'],['sin(pi*x)','-1','1'],['tanh(10*x)','-1','1'],['exp(x)','-1','1']];
+function nodes(n,a,b,cheb){const x=[];for(let j=0;j<n;j++)x.push(cheb?(a+b)/2-(b-a)/2*Math.cos((2*j+1)*Math.PI/(2*n)):a+(b-a)*j/(n-1));return x}
+function polyI(x,y){const n=x.length,w=x.map((xi,j)=>{let p=1;for(let k=0;k<n;k++)if(k!==j)p*=xi-x[k];return 1/p});
+  return t=>{let nu=0,de=0;for(let j=0;j<n;j++){const d=t-x[j];if(d===0)return y[j];const c=w[j]/d;nu+=c*y[j];de+=c}return nu/de}}
+function seg(x,t){let i=0;const n=x.length-1;while(i<n-1&&t>x[i+1])i++;return i}
+function linI(x,y){return t=>{const i=seg(x,t);return y[i]+(y[i+1]-y[i])*(t-x[i])/(x[i+1]-x[i])}}
+function splineI(x,y){const n=x.length-1,h=[],M=new Array(n+1).fill(0);for(let i=0;i<n;i++)h.push(x[i+1]-x[i]);
+  if(n>=2){const A=[],B=[],Cc=[],D=[];for(let i=1;i<n;i++){A.push(h[i-1]);B.push(2*(h[i-1]+h[i]));Cc.push(h[i]);D.push(6*((y[i+1]-y[i])/h[i]-(y[i]-y[i-1])/h[i-1]))}
+    const m=B.length;for(let i=1;i<m;i++){const w=A[i]/B[i-1];B[i]-=w*Cc[i-1];D[i]-=w*D[i-1]}
+    const s=new Array(m);s[m-1]=D[m-1]/B[m-1];for(let i=m-2;i>=0;i--)s[i]=(D[i]-Cc[i]*s[i+1])/B[i];for(let i=1;i<n;i++)M[i]=s[i-1]}
+  return t=>{const i=seg(x,t),hi=h[i],A=x[i+1]-t,B=t-x[i];return M[i]*A**3/(6*hi)+M[i+1]*B**3/(6*hi)+(y[i]/hi-M[i]*hi/6)*A+(y[i+1]/hi-M[i+1]*hi/6)*B}}
+const IM={poly:polyI,spline:splineI,lin:linI};
+function interpLab(){
+  $('iErr').textContent='';
+  let f,a,b;try{f=fx($('if').value);a=num($('ia').value,'a');b=num($('ib').value,'b')}catch(er){$('iErr').textContent=er.message;return}
+  if(!(b>a)){$('iErr').textContent='Need a < b';return}
+  const n=+$('in').value,cheb=$('inode').value==='cheb',meth=$('imeth').value;$('inL').textContent=`Nodes: ${n}  (degree ${n-1} polynomial)`;
+  const xs=linspace(a,b,600),fv=xs.map(f);
+  const maxErr=(n,ch,mt)=>{const x=nodes(n,a,b,ch),p=IM[mt](x,x.map(f));let e=0;for(let i=0;i<xs.length;i++){const d=Math.abs(p(xs[i])-fv[i]);if(d>e||isNaN(d))e=d}return e};
+  const xn=nodes(n,a,b,cheb),yn=xn.map(f),p=IM[meth](xn,yn);
+  const pv=xs.map(p);let e=0;pv.forEach((v,i)=>{const d=Math.abs(v-fv[i]);if(d>e||isNaN(d))e=d});
+  $('iBig').textContent=nice(e);
+  const [fl,fh]=ext(fv.filter(isFinite)),sp=(fh-fl)||1;
+  plot($('iC'),{xr:[a,b],yr:[fl-.45*sp,fh+.45*sp],xlabel:'x',series:[
+    {pts:xs.map((x,i)=>[x,fv[i]]),c:C.mute,w:2,d:'7 5',label:'f(x)',lp:.62,la:'below'},
+    {pts:xs.map((x,i)=>[x,pv[i]]),c:C.ink,w:2.5,label:{poly:'polynomial',spline:'spline',lin:'piecewise linear'}[meth],lp:.86},
+    {pts:xn.map((x,i)=>[x,yn[i]]),c:C.acc,line:false,dots:1,r:5}]});
+  $('iCap').textContent=`${n} ${cheb?'Chebyshev':'equally spaced'} nodes (green). The grey dashed curve is f; anything leaving the frame is clipped.`;
+  const ns=[];for(let k=2;k<=40;k++)ns.push(k);
+  plot($('iConv'),{ylog:1,ylim:[1e-17,1e8],xlabel:'number of nodes n',ylabel:'largest error',series:[
+    {pts:ns.map(k=>[k,maxErr(k,false,'poly')]),c:C.mute,w:2,label:'polynomial, equal spacing',lp:.6},
+    {pts:ns.map(k=>[k,maxErr(k,true,'poly')]),c:C.ink,w:2.5,label:'polynomial, Chebyshev',lp:.75,la:'below'},
+    {pts:ns.map(k=>[k,maxErr(k,false,'spline')]),c:C.acc,w:2.5,label:'cubic spline',lp:1},
+    {pts:[[n,e]],c:C.acc,line:false,dots:1,r:6,dotfill:'var(--bg)'}]});
+}
+
+/* ---------- integration ---------- */
+const QP=[['4/(1 + x^2)','0','1'],['exp(-x^2)','0','2'],['sin(x)','0','pi'],['sqrt(x)','0','1'],['exp(cos(x))','0','2*pi']];
+const RULES={
+  mid:(f,a,b,n)=>{const h=(b-a)/n;let s=0;for(let i=0;i<n;i++)s+=f(a+(i+.5)*h);return s*h},
+  trap:(f,a,b,n)=>{const h=(b-a)/n;let s=(f(a)+f(b))/2;for(let i=1;i<n;i++)s+=f(a+i*h);return s*h},
+  simp:(f,a,b,n)=>{n+=n%2;const h=(b-a)/n;let s=f(a)+f(b);for(let i=1;i<n;i++)s+=(i%2?4:2)*f(a+i*h);return s*h/3},
+  gauss:(f,a,b,n)=>{const h=(b-a)/n,g=h/(2*Math.sqrt(3));let s=0;for(let i=0;i<n;i++){const c=a+(i+.5)*h;s+=f(c-g)+f(c+g)}return s*h/2}};
+function gl5(f,a,b,n){const X=[0,.5384693101056831,-.5384693101056831,.906179845938664,-.906179845938664],Wt=[.5688888888888889,.4786286704993665,.4786286704993665,.2369268850561891,.2369268850561891],h=(b-a)/n;let s=0;for(let i=0;i<n;i++){const c=a+(i+.5)*h;let t=0;for(let j=0;j<5;j++)t+=Wt[j]*f(c+X[j]*h/2);s+=t}return s*h/2}
+function tsq(f,a,b){const c=(a+b)/2,d=(b-a)/2,h=1/64;let s=0;for(let k=-256;k<=256;k++){const t=k*h,u=Math.PI/2*Math.sinh(t),ch=Math.cosh(u),w=Math.PI/2*Math.cosh(t)/(ch*ch),dx=d*Math.exp(-Math.abs(u))/ch,x=t<0?a+dx:b-dx,v=f(x);if(isFinite(v)&&dx>0)s+=w*v}return s*d*h}
+function quadLab(){
+  $('qErr').textContent='';
+  let f,a,b;try{f=fx($('qf').value);a=num($('qa').value,'a');b=num($('qb').value,'b')}catch(er){$('qErr').textContent=er.message;return}
+  if(!(b>a)){$('qErr').textContent='Need a < b';return}
+  let n=+$('qn').value;const m=$('qm').value;const ne=m==='simp'?n+n%2:n;
+  $('qnL').textContent=`Panels: ${ne}`+(m==='simp'&&n%2?' (Simpson rounds up to even)':'')+`, ${m==='gauss'?2*ne:m==='mid'?ne:ne+1} evaluations of f`;
+  const r1=tsq(f,a,b),r2=gl5(f,a,b,2000),ref=Math.abs(r1-r2)<1e-6*(1+Math.abs(r2))?r1:r2,est=RULES[m](f,a,b,n),err=Math.abs(est-ref),err2=Math.abs(RULES[m](f,a,b,2*ne)-ref);
+  if(!isFinite(ref)){$('qErr').textContent='f is not finite on [a, b]';return}
+  $('qBig').textContent=est.toPrecision(12);$('qRef').textContent=ref.toPrecision(15);$('qE').textContent=sci(err,2);
+  $('qP').textContent=err>1e-14*Math.max(1,Math.abs(ref))&&err2>0?(Math.log2(err/err2)).toFixed(2)+'  (n → 2n)':'at roundoff level';
+  const xs=linspace(a,b,500),fv=xs.map(f),h=(b-a)/ne,shapes=[],dots=[];
+  for(let i=0;i<ne;i++){const l=a+i*h,r=l+h,c=l+h/2;
+    if(m==='mid'){const y=f(c);shapes.push({pts:[[l,0],[l,y],[r,y],[r,0]]});dots.push([c,y])}
+    if(m==='trap'){shapes.push({pts:[[l,0],[l,f(l)],[r,f(r)],[r,0]]});dots.push([l,f(l)],[r,f(r)])}
+    if(m==='gauss'){const g=h/(2*Math.sqrt(3)),y1=f(c-g),y2=f(c+g),sl=(y2-y1)/(2*g);shapes.push({pts:[[l,0],[l,(y1+y2)/2-sl*h/2],[r,(y1+y2)/2+sl*h/2],[r,0]]});dots.push([c-g,y1],[c+g,y2])}
+    if(m==='simp'&&i%2===0){const r2=l+2*h,y0=f(l),y1=f(l+h),y2=f(r2),pts=[[l,0]];for(let j=0;j<=24;j++){const t=j/24*2,yy=y0*(t-1)*(t-2)/2-y1*t*(t-2)+y2*t*(t-1)/2;pts.push([l+t*h,yy])}pts.push([r2,0]);shapes.push({pts});dots.push([l,y0],[l+h,y1],[r2,y2])}}
+  const [fl,fh]=ext(fv.filter(isFinite)),sp=(fh-fl)||1;
+  plot($('qC'),{xr:[a,b],yr:[Math.min(0,fl)-.06*sp,Math.max(0,fh)+.1*sp],xlabel:'x',shapes,series:[
+    {pts:xs.map((x,i)=>[x,fv[i]]),c:C.ink,w:2.5,label:'f(x)',lp:.9},{pts:dots,c:C.acc,line:false,dots:1,r:4}]});
+  $('qCap').textContent=`Shaded: the ${({mid:'midpoint rectangles',trap:'trapezoids',simp:'parabolas through each pair of panels',gauss:'lines through the two Gauss points in each panel'})[m]}. Their total area is the estimate; dots mark where f is evaluated.`;
+  const ns=[];for(let k=1;k<=2048;k*=2)ns.push(k);
+  const ser=[['mid',C.mute,'midpoint','6 4',.35],['trap',C.mute,'trapezoid','',.6],['simp',C.ink,'Simpson','',.45],['gauss',C.acc,'Gauss 2-point','',.25]].map(([r,c,l,d,lp])=>({pts:ns.map(k=>[r==='simp'?k+k%2:k,Math.abs(RULES[r](f,a,b,k)-ref)]),c,d,w:r===m?3.2:1.8,dots:1,r:r===m?4:2.5,label:l,lp,la:r==='gauss'||r==='mid'?'below':undefined}));
+  ser.push({pts:[[ne,err]],c:C.acc,line:false,dots:1,r:7,dotfill:'var(--bg)'});
+  plot($('qConv'),{xlog:1,ylog:1,ylim:[1e-17,1e2],xlabel:'panels n',ylabel:'|error|',series:ser});
+}
+
+/* ---------- ODEs ---------- */
+const OP=[['cos(t) - y','0','10',20],['y*(1 - y)','0.1','10',20],['-2*y','1','3',12],['-50*(y - cos(t))','0','2',40],['y^2','1','0.9',30]];
+const STEP={
+  euler:(f,t,y,h)=>y+h*f(t,y),
+  heun:(f,t,y,h)=>{const k1=f(t,y),k2=f(t+h,y+h*k1);return y+h*(k1+k2)/2},
+  rk4:(f,t,y,h)=>{const k1=f(t,y),k2=f(t+h/2,y+h/2*k1),k3=f(t+h/2,y+h/2*k2),k4=f(t+h,y+h*k3);return y+h/6*(k1+2*k2+2*k3+k4)},
+  beuler:(f,t,y,h)=>{const t1=t+h;let Y=y;for(let i=0;i<30;i++){const g=Y-y-h*f(t1,Y),d=1e-7*(1+Math.abs(Y)),dg=1-h*(f(t1,Y+d)-f(t1,Y-d))/(2*d),s=g/dg;Y-=s;if(!isFinite(Y)||Math.abs(s)<=1e-15*(1+Math.abs(Y)))break}return Y}};
+function solve(f,y0,T,N,m){const h=T/N,pts=[[0,y0]];let y=y0;for(let i=0;i<N;i++){y=isFinite(y)&&Math.abs(y)<1e150?STEP[m](f,i*h,y,h):NaN;pts.push([(i+1)*h,y])}return pts}
+const ON={euler:'Euler',heun:'Heun',rk4:'RK4',beuler:'backward Euler'};
+function odeLab(){
+  $('oErr').textContent='';
+  let f,y0,T;try{f=fty($('of').value);y0=num($('oy0').value,'y(0)');T=num($('oT').value,'T')}catch(er){$('oErr').textContent=er.message;return}
+  if(!(T>0)){$('oErr').textContent='T must be positive';return}
+  const N=+$('oN').value,m=$('om').value;$('oNL').textContent=`Steps: ${N}  (h = ${fmt(T/N,4)})`;
+  const R=solve(f,y0,T,20000,'rk4'),yT=R[R.length-1][1],ref=R.filter((_,i)=>i%40===0);
+  if(!isFinite(yT)){$('oErr').textContent='The exact solution blows up before T. Try a smaller T.'}
+  const sol={};for(const k in STEP)sol[k]=solve(f,y0,T,N,k);
+  const e=Math.abs(sol[m][N][1]-yT);$('oBig').textContent=isFinite(e)?nice(e):'blew up';$('oBigL').textContent=`${ON[m]} error at T, y(T) ≈ ${fmt(yT,10)}`;
+  const [rl,rh]=ext(ref.map(p=>p[1]).filter(isFinite)),sp=(rh-rl)||1;
+  const sty={euler:[C.acc,'',.5],heun:[C.mute,'5 4',.7],rk4:[C.ink,'2 4',.3],beuler:[C.acc,'8 5',.85]};
+  const ser=[{pts:ref,c:C.mute,w:6,label:'reference',lp:.12,la:'below'}];
+  for(const k of['euler','heun','rk4','beuler']){const[c,d,lp]=sty[k];ser.push({pts:sol[k],c,d,w:k===m?3:1.6,dots:k===m,r:3.5,label:ON[k],lp})}
+  plot($('oC'),{xr:[0,T],yr:[rl-.6*sp,rh+.6*sp],xlabel:'t',ylabel:'y(t)',series:ser});
+  const bad=Object.keys(sol).filter(k=>sol[k].some(p=>!isFinite(p[1])||p[1]>rh+5*sp||p[1]<rl-5*sp)).map(k=>ON[k]);
+  $('oCap').textContent=`Thick grey: reference solution (RK4, 20,000 steps). ${ON[m]} is drawn bold with dots at each step.`+(bad.length?` Unstable at this step size: ${bad.join(', ')}.`:'');
+  const ns=[];for(let k=4;k<=2048;k*=2)ns.push(k);
+  const cs=['euler','heun','rk4','beuler'].map(k=>{const[c,d,lp]=sty[k];return{pts:ns.map(n=>[n,Math.abs(solve(f,y0,T,n,k)[n][1]-yT)]),c,d:d==='2 4'?'':d,w:k===m?3:1.8,dots:1,r:k===m?4:2.5,label:ON[k],lp:{euler:.35,heun:.55,rk4:.3,beuler:.9}[k],la:k==='beuler'||k==='rk4'?'below':undefined}});
+  cs.push({pts:[[N,e]],c:C.acc,line:false,dots:1,r:7,dotfill:'var(--bg)'});
+  plot($('oConv'),{xlog:1,ylog:1,ylim:[1e-17,1e4],xlabel:'steps N',ylabel:'|error at T|',series:cs});
+}
+
+/* ---------- wiring ---------- */
+const labs={'floating-point':fpLab,roots:rootLab,interpolation:interpLab,integration:quadLab,odes:odeLab};
+for(const id in labs){const s=$(id),fn=labs[id];s.addEventListener('input',e=>{if(e.target.tagName!=='SELECT')fn(e)});s.addEventListener('change',e=>{if(e.target.tagName==='SELECT')fn(e)})}
+$('rpre').addEventListener('change',()=>{const p=RP[+$('rpre').value];['rf','ra','rb','rx0'].forEach((id,i)=>$(id).value=p[i]);$('rk').value=1;rootLab()},true);
+$('rm').addEventListener('change',()=>{$('rk').value=1},true);
+$('ipre').addEventListener('change',()=>{const p=IP[+$('ipre').value];['if','ia','ib'].forEach((id,i)=>$(id).value=p[i])},true);
+$('qpre').addEventListener('change',()=>{const p=QP[+$('qpre').value];['qf','qa','qb'].forEach((id,i)=>$(id).value=p[i])},true);
+$('opre').addEventListener('change',()=>{const p=OP[+$('opre').value];['of','oy0','oT'].forEach((id,i)=>$(id).value=p[i]);$('oN').value=p[3]},true);
+const tabs=[...document.querySelectorAll('nav button')];
+function show(){let h=location.hash.slice(1);if(!labs[h])h='floating-point';
+  for(const t of tabs)t.setAttribute('aria-selected',t.dataset.t===h);
+  for(const id in labs)$(id).hidden=id!==h;
+  labs[h]();}
+tabs.forEach(t=>t.addEventListener('click',()=>{if(location.hash.slice(1)===t.dataset.t)show();else location.hash=t.dataset.t}));
+addEventListener('hashchange',show);
+show();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

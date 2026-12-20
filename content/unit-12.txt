@@ -1,0 +1,718 @@
+title: Stepping through time: ODE methods
+intro: Most of physics and engineering arrives as a differential equation. This unit builds the standard explicit methods from Euler to Runge-Kutta, teaches the solver to pick its own step size, and introduces implicit and multistep methods, all using tools from earlier units.
+
+S: I know $\dot x = f(t, x)$ and the starting value $x(0)$. How do I get $x(t)$?
+
+T: First state the problem precisely. An **initial value problem** is: find $x : [t_0, T] \to \mathbb{R}^n$ with
+$$\dot x(t) = f(t, x(t)), \qquad x(t_0) = x_0 .$$
+It has exactly one solution if $f$ is continuous and **Lipschitz** in $x$: $\|f(t, x) - f(t, y)\| \le L \|x - y\|$ (Picard-Lindelöf). Without that, strange things happen. $\dot x = \sqrt{|x|}$, $x(0) = 0$ has the solution $x = 0$ and also $x = t^2/4$. A numerical method cannot know which one you meant. [10.1]
+
+@ex 10.1 quiz
+title: When is the solution unique?
+question:
+Which initial value problem is guaranteed by the Lipschitz condition to have exactly one solution on $[0, 1]$?
+options:
+- $\dot x = \sqrt{|x|}$, $x(0) = 0$
+- $\dot x = x^{1/3}$, $x(0) = 0$
+* $\dot x = \sin(x) + t$, $x(0) = 0$
+- All three, since $f$ is continuous in every case
+explain:
+$\sin$ has derivative bounded by 1, so $f(t, x) = \sin x + t$ is Lipschitz in $x$ with $L = 1$, and the solution is unique. $\sqrt{|x|}$ and $x^{1/3}$ are continuous but not Lipschitz at $x = 0$ (their slope is unbounded there), and both problems have several solutions, for example $x = 0$ and $x = t^2/4$ for the first. Continuity alone only guarantees that a solution exists.
+@end
+
+T: Now discretize. Pick a step $h$, times $t_k = t_0 + k h$, and approximations $x_k \approx x(t_k)$. An **explicit one-step method** computes $x_{k+1} = x_k + h\, \Phi(t_k, x_k, h)$ from the current value only. [10.2]
+
+S: How wrong is it?
+
+T: Two kinds of error. The **local discretization error** is what one step does wrong when started from the exact solution: $\tau_{k+1} = x(t_{k+1}) - x(t_k) - h \Phi(t_k, x(t_k), h)$. The **global error** $e_k = x(t_k) - x_k$ is what you actually see at the end, after all local errors have been made and propagated. The method is **consistent** of order $p$ if $\tau = O(h^{p+1})$. Over $(T - t_0)/h$ steps those add up, so with a stable method the global error is $O(h^p)$: one power of $h$ is lost.
+
+@ex 10.2 quiz
+title: Local and global error
+question:
+A one-step method has local discretization error $O(h^3)$. You integrate from $t = 0$ to $t = 1$ and halve the step size. What happens to the global error at $t = 1$, roughly?
+options:
+- It is divided by 8, the local order
+* It is divided by 4: the method has order 2, since $1/h$ local errors of size $h^3$ add up to $O(h^2)$
+- It is divided by 2, since every method is first order globally
+- It stays the same, since the number of steps doubles
+explain:
+There are $N = 1/h$ steps, each contributing $O(h^{p+1})$, and stability keeps them from being amplified by more than a constant. So the global error is $O(h^{p+1}/h) = O(h^p)$. With $p + 1 = 3$ the method is second order, and halving $h$ divides the global error by $2^2 = 4$.
+@end
+
+T: The simplest method follows the slope at the current point for a whole step: **explicit Euler**,
+$$x_{k+1} = x_k + h\, f(t_k, x_k).$$
+A Taylor expansion gives $\tau = \tfrac{h^2}{2}\ddot x(\xi)$, so it is consistent of order 1 and converges with global error $O(h)$. [10.2.1]
+
+@ex 10.2.1 code
+title: Explicit Euler
+prompt:
+Write `euler(f, t0, x0, T, n)` doing `n` steps and returning the arrays `t` and `x` (length `n + 1`). Solve $\dot x = -2 t x$, $x(0) = 1$ on $[0, 2]$ (exact $e^{-t^2}$) with $n = 20, 40, 80$ and confirm that the error at $t = 2$ halves when $n$ doubles.
+starter:
+import numpy as np
+
+def euler(f, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1)
+    x[0] = x0
+    for k in range(n):
+        ...
+    return t, x
+
+f = lambda t, x: -2 * t * x
+for n in (20, 40, 80):
+    t, x = euler(f, 0.0, 1.0, 2.0, n)
+    print(n, abs(x[-1] - np.exp(-4)))
+check:
+import numpy as np
+f = lambda t, x: -2 * t * x
+t, x = euler(f, 0.0, 1.0, 2.0, 4)
+assert np.allclose(x[:3], [1.0, 1.0, 0.5]), "first steps with h = 0.5: x1 = 1 + 0.5*0 = 1, x2 = 1 - 0.5*2*0.5*1 = 0.5"
+e = [abs(euler(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)) for n in (200, 400)]
+assert 1.8 < e[0] / e[1] < 2.2, "Euler is first order"
+solution:
+import numpy as np
+
+def euler(f, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1)
+    x[0] = x0
+    for k in range(n):
+        x[k + 1] = x[k] + h * f(t[k], x[k])
+    return t, x
+
+f = lambda t, x: -2 * t * x
+for n in (20, 40, 80):
+    t, x = euler(f, 0.0, 1.0, 2.0, n)
+    print(n, abs(x[-1] - np.exp(-4)))
+@end
+
+S: First order is slow. How do I gain order?
+
+T: One way is to keep more Taylor terms: $x_{k+1} = x_k + h \dot x + \tfrac{h^2}{2} \ddot x$ with $\ddot x = \tfrac{d}{dt} f(t, x) = f_t + f_x f$. These **Taylor methods** reach any order, but you must differentiate $f$ by hand or symbolically, and the expressions grow quickly. [10.2.2]
+
+@ex 10.2.2 quiz
+title: Taylor methods
+question:
+For $\dot x = f(t, x) = t x^2$, what is the second-order Taylor step?
+options:
+- $x_{k+1} = x_k + h t_k x_k^2 + \tfrac{h^2}{2}\, 2 t_k x_k$
+* $x_{k+1} = x_k + h t_k x_k^2 + \tfrac{h^2}{2}\big(x_k^2 + 2 t_k^2 x_k^3\big)$
+- $x_{k+1} = x_k + h t_k x_k^2 + \tfrac{h^2}{2}\, x_k^2$
+- $x_{k+1} = x_k + \tfrac{h}{2}\big(t_k x_k^2 + t_{k+1} x_{k+1}^2\big)$
+explain:
+$\ddot x = f_t + f_x f = x^2 + (2 t x)(t x^2) = x^2 + 2 t^2 x^3$. The chain rule term $f_x f$ is what makes Taylor methods laborious. The last option is the implicit trapezoidal method, which appears later.
+@end
+
+T: The more popular way samples the slope more cleverly instead of differentiating. **Heun’s method** takes an Euler step as a trial, evaluates the slope there too, and averages:
+$$k_1 = f(t_k, x_k), \quad k_2 = f(t_k + h, x_k + h k_1), \quad x_{k+1} = x_k + \tfrac h2 (k_1 + k_2).$$
+Two function evaluations per step, two stages, and second order. [10.2.3]
+
+@ex 10.2.3 code
+title: Heun’s method
+prompt:
+Write `heun(f, t0, x0, T, n)` like `euler` and check second order on the same problem ($\dot x = -2tx$).
+starter:
+import numpy as np
+
+def heun(f, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1)
+    x[0] = x0
+    for k in range(n):
+        ...
+    return t, x
+
+f = lambda t, x: -2 * t * x
+for n in (20, 40, 80):
+    print(n, abs(heun(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)))
+check:
+import numpy as np
+f = lambda t, x: -2 * t * x
+e = [abs(heun(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)) for n in (100, 200)]
+assert 3.7 < e[0] / e[1] < 4.3, f"Heun is second order: ratio should be 4, got {e[0] / e[1]:.2f}"
+t, x = heun(lambda t, x: 1.0 + 0 * x, 0.0, 0.0, 1.0, 3)
+assert np.allclose(x, t), "x' = 1 must be solved exactly"
+solution:
+import numpy as np
+
+def heun(f, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1)
+    x[0] = x0
+    for k in range(n):
+        k1 = f(t[k], x[k])
+        k2 = f(t[k] + h, x[k] + h * k1)
+        x[k + 1] = x[k] + h / 2 * (k1 + k2)
+    return t, x
+
+f = lambda t, x: -2 * t * x
+for n in (20, 40, 80):
+    print(n, abs(heun(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)))
+@end
+
+T: Generalize: an $s$-stage **Runge-Kutta method** computes
+$$k_i = f\Big(t_k + c_i h,\; x_k + h \sum_{j<i} a_{ij} k_j\Big), \qquad x_{k+1} = x_k + h \sum_i b_i k_i,$$
+and is written compactly as a **Butcher tableau** $\begin{array}{c|c} c & A \\ \hline & b^\top \end{array}$. For an explicit method $A$ is strictly lower triangular. The classical **RK4** has
+$$c = (0, \tfrac12, \tfrac12, 1), \quad a_{21} = a_{32} = \tfrac12,\; a_{43} = 1, \quad b = (\tfrac16, \tfrac13, \tfrac13, \tfrac16),$$
+and is fourth order with four function evaluations per step. [10.2.4]
+
+@ex 10.2.4 code
+title: Runge-Kutta from a Butcher tableau
+prompt:
+Write `rk_step(f, t, x, h, A, b, c)` that performs one step of any explicit Runge-Kutta method given its tableau. Wrap it into `rk_solve`, which is provided. Check that Heun’s tableau reproduces your Heun results and that RK4 is fourth order.
+starter:
+import numpy as np
+
+def rk_step(f, t, x, h, A, b, c):
+    s = len(b)
+    k = np.zeros(s)
+    for i in range(s):
+        ...
+    return x + h * (b @ k)
+
+def rk_solve(f, t0, x0, T, n, A, b, c):
+    h = (T - t0) / n
+    x = x0
+    for i in range(n):
+        x = rk_step(f, t0 + i * h, x, h, A, b, c)
+    return x
+
+RK4 = (np.array([[0, 0, 0, 0], [.5, 0, 0, 0], [0, .5, 0, 0], [0, 0, 1, 0]]),
+       np.array([1/6, 1/3, 1/3, 1/6]), np.array([0, .5, .5, 1]))
+HEUN = (np.array([[0, 0], [1, 0]]), np.array([.5, .5]), np.array([0, 1]))
+f = lambda t, x: -2 * t * x
+for n in (10, 20, 40):
+    print(n, abs(rk_solve(f, 0.0, 1.0, 2.0, n, *HEUN) - np.exp(-4)), abs(rk_solve(f, 0.0, 1.0, 2.0, n, *RK4) - np.exp(-4)))
+check:
+import numpy as np
+f = lambda t, x: -2 * t * x
+e = [abs(rk_solve(f, 0.0, 1.0, 2.0, n, *RK4) - np.exp(-4)) for n in (40, 80)]
+assert 13 < e[0] / e[1] < 19, f"RK4 is fourth order: ratio 16 expected, got {e[0] / e[1]:.1f}"
+assert abs(rk_step(lambda t, x: x, 0.0, 1.0, 0.1, *RK4) - (1 + 0.1 + 0.005 + 0.1**3 / 6 + 0.1**4 / 24)) < 1e-15, "RK4 on x' = x reproduces the Taylor series to h^4"
+solution:
+import numpy as np
+
+def rk_step(f, t, x, h, A, b, c):
+    s = len(b)
+    k = np.zeros(s)
+    for i in range(s):
+        k[i] = f(t + c[i] * h, x + h * (A[i, :i] @ k[:i]))
+    return x + h * (b @ k)
+
+def rk_solve(f, t0, x0, T, n, A, b, c):
+    h = (T - t0) / n
+    x = x0
+    for i in range(n):
+        x = rk_step(f, t0 + i * h, x, h, A, b, c)
+    return x
+
+RK4 = (np.array([[0, 0, 0, 0], [.5, 0, 0, 0], [0, .5, 0, 0], [0, 0, 1, 0]]),
+       np.array([1/6, 1/3, 1/3, 1/6]), np.array([0, .5, .5, 1]))
+HEUN = (np.array([[0, 0], [1, 0]]), np.array([.5, .5]), np.array([0, 1]))
+f = lambda t, x: -2 * t * x
+for n in (10, 20, 40):
+    print(n, abs(rk_solve(f, 0.0, 1.0, 2.0, n, *HEUN) - np.exp(-4)), abs(rk_solve(f, 0.0, 1.0, 2.0, n, *RK4) - np.exp(-4)))
+@end
+
+:: lab odes
+
+S: How do I pick the step size? My solution is calm for a long time and then changes quickly.
+
+T: A fixed $h$ must be small enough for the hardest part, which wastes work everywhere else. Better: let the solver **adapt** $h$. Estimate the local error of each step; if it is above your tolerance, reject the step and retry smaller; if it is far below, grow $h$. For a method of order $p$ the local error scales like $h^{p+1}$, so the step that would just meet the tolerance is
+$$h_{\text{new}} = h \left(\frac{\text{tol}}{\text{err}}\right)^{1/(p+1)},$$
+usually times a safety factor like 0.9. Everything hinges on estimating err. [10.3]
+
+@ex 10.3 quiz
+title: Why adapt the step?
+question:
+An adaptive solver with a fourth-order method ($p = 4$) estimates the local error of a step as $\text{err} = 32 \cdot \text{tol}$. Using $h_{\text{new}} = h (\text{tol}/\text{err})^{1/(p+1)}$ without a safety factor, what does it do?
+options:
+- Accepts the step and doubles $h$
+* Rejects the step and retries with $h/2$
+- Rejects the step and retries with $h/32$
+- Accepts the step and keeps $h$
+explain:
+The error exceeds the tolerance, so the step is rejected. The local error scales like $h^{5}$, so to reduce it by 32 you need $h \cdot 32^{-1/5} = h/2$. Shrinking by 32 would waste many steps.
+@end
+
+T: The first estimator is the trick from Unit 11. Take one step of size $h$, giving $x_h$, and two steps of size $h/2$, giving $x_{h/2}$. For order $p$, the error of the better one is about
+$$x(t+h) - x_{h/2} \approx \frac{x_{h/2} - x_h}{2^p - 1}.$$
+This is **Richardson extrapolation** used as an error estimator, and you can even add the estimate to $x_{h/2}$ to gain an order. [10.3.1]
+
+@ex 10.3.1 code
+title: Estimating the error by Richardson
+prompt:
+Write `richardson_estimate(step, f, t, x, h, p)` that returns `(x_half, err)` where `x_half` is the result of two half steps and `err` $= (x_{h/2} - x_h)/(2^p - 1)$. Test it with an Euler step on $\dot x = x$, $x(0) = 1$, $h = 0.1$: the estimate should be close to the true error $e^{0.1} - x_{h/2}$.
+starter:
+import numpy as np
+
+def euler_step(f, t, x, h):
+    return x + h * f(t, x)
+
+def richardson_estimate(step, f, t, x, h, p):
+    x_full = step(f, t, x, h)
+    x_half = ...
+    err = ...
+    return x_half, err
+
+f = lambda t, x: x
+xh, err = richardson_estimate(euler_step, f, 0.0, 1.0, 0.1, 1)
+print("estimate:", err, " true:", np.exp(0.1) - xh)
+check:
+import numpy as np
+f = lambda t, x: x
+xh, err = richardson_estimate(lambda f, t, x, h: x + h * f(t, x), f, 0.0, 1.0, 0.1, 1)
+assert abs(xh - 1.1025) < 1e-14, "two Euler half steps from 1 give 1.05^2 = 1.1025"
+true = np.exp(0.1) - xh
+assert abs(err - true) / abs(true) < 0.1, f"the estimate {err} should be within 10% of the true error {true}"
+solution:
+import numpy as np
+
+def euler_step(f, t, x, h):
+    return x + h * f(t, x)
+
+def richardson_estimate(step, f, t, x, h, p):
+    x_full = step(f, t, x, h)
+    x_half = step(f, t + h / 2, step(f, t, x, h / 2), h / 2)
+    err = (x_half - x_full) / (2**p - 1)
+    return x_half, err
+
+f = lambda t, x: x
+xh, err = richardson_estimate(euler_step, f, 0.0, 1.0, 0.1, 1)
+print("estimate:", err, " true:", np.exp(0.1) - xh)
+@end
+
+T: Richardson costs three steps for one. **Embedded Runge-Kutta methods** are cheaper: two methods of orders $p$ and $p+1$ that share the same stages $k_i$ and differ only in the weights $b$ and $\hat b$. The difference of the two results estimates the error of the lower-order one at almost no extra cost. The simplest pair is Heun–Euler: $k_1, k_2$ as in Heun, then $x^{(1)} = x + h k_1$ and $x^{(2)} = x + \tfrac h2 (k_1 + k_2)$. Famous pairs are Fehlberg’s RKF45 and Dormand-Prince (used by MATLAB’s `ode45` and SciPy’s `RK45`). [10.3.2]
+
+@ex 10.3.2 code
+title: An embedded Heun-Euler pair
+prompt:
+Write `heun_euler_step(f, t, x, h)` returning `(x2, err)` where `x2` is the Heun result and `err = abs(x2 - x1)` with `x1` the Euler result from the same $k_1$. Use only two evaluations of `f`. Check that `err` tracks the true Euler error for a few step sizes.
+starter:
+import numpy as np
+
+def heun_euler_step(f, t, x, h):
+    k1 = f(t, x)
+    k2 = f(t + h, x + h * k1)
+    ...
+
+f = lambda t, x: x
+for h in (0.2, 0.1, 0.05):
+    x2, err = heun_euler_step(f, 0.0, 1.0, h)
+    print(h, err, abs(np.exp(h) - (1 + h)))
+check:
+import numpy as np
+calls = []
+def g(t, x):
+    calls.append(1); return x
+x2, err = heun_euler_step(g, 0.0, 1.0, 0.1)
+assert len(calls) == 2, "an embedded pair must reuse the stages: exactly 2 evaluations of f"
+assert abs(x2 - 1.105) < 1e-14, "Heun from 1 with h = 0.1 on x' = x gives 1.105"
+assert abs(err - 0.005) < 1e-14, "err = |Heun - Euler| = 0.005 here"
+solution:
+import numpy as np
+
+def heun_euler_step(f, t, x, h):
+    k1 = f(t, x)
+    k2 = f(t + h, x + h * k1)
+    x1 = x + h * k1
+    x2 = x + h / 2 * (k1 + k2)
+    return x2, abs(x2 - x1)
+
+f = lambda t, x: x
+for h in (0.2, 0.1, 0.05):
+    x2, err = heun_euler_step(f, 0.0, 1.0, h)
+    print(h, err, abs(np.exp(h) - (1 + h)))
+@end
+
+T: In **practice** the loop looks like this. Try a step. If $\text{err} \le \text{tol}$, accept it, advance $t$, and keep $x$. Either way compute $h_{\text{new}} = h \cdot \min\big(f_{\max}, \max(f_{\min}, 0.9\,(\text{tol}/\text{err})^{1/(p+1)})\big)$ with limits like $f_{\min} = 0.2$, $f_{\max} = 5$ so that $h$ never changes wildly. Don’t step past the final time. And guard against $\text{err} = 0$. [10.3.3]
+
+@ex 10.3.3 code
+title: An adaptive solver
+prompt:
+Write `adaptive(f, t0, x0, T, tol, h0)` using `heun_euler_step` (provided) with $p = 1$ for the error of the Euler part. Return `(ts, xs, rejected)`: accepted times, accepted values, and the number of rejected steps. Solve $\dot x = -50\,(x - \cos t)$, $x(0) = 0$, on $[0, 2]$ with `tol = 1e-4` and plot the accepted step sizes.
+starter:
+import numpy as np
+import matplotlib.pyplot as plt
+
+def heun_euler_step(f, t, x, h):
+    k1 = f(t, x); k2 = f(t + h, x + h * k1)
+    x2 = x + h / 2 * (k1 + k2)
+    return x2, abs(x2 - (x + h * k1))
+
+def adaptive(f, t0, x0, T, tol=1e-4, h0=0.01):
+    t, x, h = t0, x0, h0
+    ts, xs, rejected = [t], [x], 0
+    for _ in range(100000):                 # safety cap instead of an open-ended while loop
+        if t >= T:
+            break
+        h = min(h, T - t)
+        x_new, err = heun_euler_step(f, t, x, h)
+        # accept or reject, then compute the new h
+        ...
+    return np.array(ts), np.array(xs), rejected
+
+f = lambda t, x: -50 * (x - np.cos(t))
+ts, xs, rej = adaptive(f, 0.0, 0.0, 2.0)
+print(len(ts) - 1, "accepted steps,", rej, "rejected")
+plt.semilogy(ts[1:], np.diff(ts), ".-"); plt.xlabel("t"); plt.ylabel("step size"); plt.show()
+check:
+import numpy as np
+f = lambda t, x: -50 * (x - np.cos(t))
+ts, xs, rej = adaptive(f, 0.0, 0.0, 2.0, tol=1e-4)
+assert abs(ts[-1] - 2.0) < 1e-12, "the solver must end exactly at T"
+exact = lambda t: 2500 / 2501 * np.cos(t) + 50 / 2501 * np.sin(t) - 2500 / 2501 * np.exp(-50 * t)
+assert np.max(np.abs(xs - exact(ts))) < 5e-3, "the solution should be accurate to roughly the tolerance"
+h = np.diff(ts)
+assert h[-2] > 5 * h[0], "steps should grow once the fast transient has died out"
+assert 20 < len(ts) < 2000, f"{len(ts)} accepted steps looks wrong"
+solution:
+import numpy as np
+import matplotlib.pyplot as plt
+
+def heun_euler_step(f, t, x, h):
+    k1 = f(t, x); k2 = f(t + h, x + h * k1)
+    x2 = x + h / 2 * (k1 + k2)
+    return x2, abs(x2 - (x + h * k1))
+
+def adaptive(f, t0, x0, T, tol=1e-4, h0=0.01):
+    t, x, h = t0, x0, h0
+    ts, xs, rejected = [t], [x], 0
+    for _ in range(100000):
+        if t >= T:
+            break
+        h = min(h, T - t)
+        x_new, err = heun_euler_step(f, t, x, h)
+        if err <= tol:
+            t, x = t + h, x_new
+            ts.append(t); xs.append(x)
+        else:
+            rejected += 1
+        fac = 0.9 * (tol / err) ** 0.5 if err > 0 else 5.0
+        h = h * min(5.0, max(0.2, fac))
+    return np.array(ts), np.array(xs), rejected
+
+f = lambda t, x: -50 * (x - np.cos(t))
+ts, xs, rej = adaptive(f, 0.0, 0.0, 2.0)
+print(len(ts) - 1, "accepted steps,", rej, "rejected")
+plt.semilogy(ts[1:], np.diff(ts), ".-"); plt.xlabel("t"); plt.ylabel("step size"); plt.show()
+@end
+
+S: Every method so far uses known values to compute the slope. Is there another kind?
+
+T: Yes: put the unknown on both sides. **Implicit Euler** uses the slope at the *new* point, $x_{k+1} = x_k + h f(t_{k+1}, x_{k+1})$. Now $x_{k+1}$ is defined by an equation, so every step is a root-finding problem: Newton from Units 3 and 7, or a fixed-point iteration. More work per step, but as Unit 13 will show, far better stability. [10.4]
+
+@ex 10.4 quiz
+title: What does an implicit step cost?
+question:
+You apply implicit Euler to a system of $n = 1000$ ODEs $\dot x = f(x)$ with a dense Jacobian. What do you have to do in each time step?
+options:
+- Evaluate $f$ once, like explicit Euler
+- Invert the Jacobian once at the start and never again
+* Solve the nonlinear system $x - x_k - h f(x) = 0$, typically by Newton, so each Newton iteration needs a linear solve with $I - h J$
+- Nothing extra: implicit methods only change the step size
+explain:
+The new value appears inside $f$, so the step is the root of $G(x) = x - x_k - h f(x)$. Newton needs $G'(x) = I - h J_f(x)$, and each iteration is a linear solve of size $n$, with LU from Unit 4 or an iterative solver from Units 5 and 6. Quasi-Newton (Unit 7) often reuses one factorization over several steps.
+@end
+
+T: A second-order implicit method averages the slopes at both ends: the **implicit trapezoidal method**
+$$x_{k+1} = x_k + \frac h2\big(f(t_k, x_k) + f(t_{k+1}, x_{k+1})\big).$$
+It is the trapezoidal rule from Unit 11 applied to $x(t_{k+1}) = x(t_k) + \int f\,dt$. Solve each step with a few Newton iterations, starting from an explicit Euler guess. [10.4.1]
+
+@ex 10.4.1 code
+title: The implicit trapezoidal method
+prompt:
+Write `trapezoidal(f, dfdx, t0, x0, T, n)` for scalar ODEs, solving each step by Newton (at most 20 iterations, stop when the update is below $10^{-13}$). Check second order on $\dot x = -x^2$, $x(0) = 1$ (exact $1/(1+t)$) and run the stiff problem $\dot x = -1000(x - \cos t)$, $x(0) = 0$, with only 20 steps on $[0, 1]$. Explicit Euler would explode at this step size; the trapezoidal method stays bounded.
+starter:
+import numpy as np
+
+def trapezoidal(f, dfdx, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1); x[0] = x0
+    for k in range(n):
+        fk = f(t[k], x[k])
+        y = x[k] + h * fk                     # Euler guess
+        for _ in range(20):
+            G = ...                           # residual of the trapezoidal equation
+            dG = ...
+            dy = -G / dG
+            y += dy
+            if abs(dy) < 1e-13:
+                break
+        x[k + 1] = y
+    return t, x
+
+for n in (10, 20, 40):
+    t, x = trapezoidal(lambda t, x: -x**2, lambda t, x: -2 * x, 0.0, 1.0, 1.0, n)
+    print(n, abs(x[-1] - 0.5))
+t, x = trapezoidal(lambda t, x: -1000 * (x - np.cos(t)), lambda t, x: -1000.0, 0.0, 0.0, 1.0, 20)
+print("stiff, 20 steps:", x[-1], " cos(1) =", np.cos(1), "(bounded; the slowly fading wiggle is a topic of Unit 13)")
+check:
+import numpy as np
+e = [abs(trapezoidal(lambda t, x: -x**2, lambda t, x: -2 * x, 0.0, 1.0, 1.0, n)[1][-1] - 0.5) for n in (20, 40)]
+assert 3.6 < e[0] / e[1] < 4.4, "the trapezoidal method is second order"
+t, x = trapezoidal(lambda t, x: -1000 * (x - np.cos(t)), lambda t, x: -1000.0, 0.0, 0.0, 1.0, 20)
+assert np.all(np.isfinite(x)) and np.max(np.abs(x)) < 2, "it must stay bounded on the stiff problem with h = 0.05"
+solution:
+import numpy as np
+
+def trapezoidal(f, dfdx, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1); x[0] = x0
+    for k in range(n):
+        fk = f(t[k], x[k])
+        y = x[k] + h * fk
+        for _ in range(20):
+            G = y - x[k] - h / 2 * (fk + f(t[k + 1], y))
+            dG = 1 - h / 2 * dfdx(t[k + 1], y)
+            dy = -G / dG
+            y += dy
+            if abs(dy) < 1e-13:
+                break
+        x[k + 1] = y
+    return t, x
+
+for n in (10, 20, 40):
+    t, x = trapezoidal(lambda t, x: -x**2, lambda t, x: -2 * x, 0.0, 1.0, 1.0, n)
+    print(n, abs(x[-1] - 0.5))
+t, x = trapezoidal(lambda t, x: -1000 * (x - np.cos(t)), lambda t, x: -1000.0, 0.0, 0.0, 1.0, 20)
+print("stiff, 20 steps:", x[-1], " cos(1) =", np.cos(1), "(bounded; the slowly fading wiggle is a topic of Unit 13)")
+@end
+
+T: Runge-Kutta methods can be implicit too: then $A$ in the Butcher tableau is not strictly lower triangular, and all stages are coupled through one nonlinear system. **Implicit Runge-Kutta** methods such as Gauss or Radau methods reach high order with excellent stability. [10.4.2]
+
+@ex 10.4.2 quiz
+title: Read an implicit Butcher tableau
+question:
+Which method has the tableau $\;c = (\tfrac12),\; A = (\tfrac12),\; b = (1)$?
+options:
+- Explicit Euler
+- Implicit Euler
+* The implicit midpoint rule: $k_1 = f(t_k + \tfrac h2, x_k + \tfrac h2 k_1)$, $x_{k+1} = x_k + h k_1$
+- Heun’s method
+explain:
+With one stage, $k_1 = f(t_k + c_1 h, x_k + h a_{11} k_1)$ and $x_{k+1} = x_k + h b_1 k_1$. Since $a_{11} = \tfrac12 \ne 0$, $k_1$ appears on both sides: the method is implicit. It is the implicit midpoint rule, the one-stage Gauss method, of order 2. Implicit Euler would be $c = (1)$, $A = (1)$, $b = (1)$.
+@end
+
+S: Runge-Kutta throws away all the slopes it computed in earlier steps. Isn’t that wasteful?
+
+T: **Multistep methods** keep them. Interpolate the last few values $f_k, f_{k-1}, \dots$ by a polynomial (Unit 9) and integrate it over the next step. One new evaluation of $f$ per step, whatever the order. The price: you need several starting values, which a one-step method provides, and changing $h$ is awkward. [10.5]
+
+@ex 10.5 quiz
+title: Multistep methods
+question:
+What is the main advantage and the main practical inconvenience of a $k$-step method like Adams-Bashforth compared with a Runge-Kutta method of the same order?
+options:
+* One new evaluation of $f$ per step; but it needs $k$ starting values and is awkward to use with a changing step size
+- It needs no evaluations of $f$ at all; but it only works for linear ODEs
+- It is always more stable; but it costs $k$ evaluations per step
+- It needs no starting values; but its order is limited to 1
+explain:
+Multistep methods reuse stored slopes $f_{k-1}, f_{k-2}, \dots$, so each step costs one new evaluation, which is cheap for expensive $f$. They cannot start themselves (at $t_0$ there is no history), so a one-step method computes the first values, and the interpolation formulas assume equal spacing, so changing $h$ requires extra work.
+@end
+
+T: Interpolating $f_k$ and $f_{k-1}$ linearly and integrating over $[t_k, t_{k+1}]$ gives the explicit two-step **Adams-Bashforth** method:
+$$x_{k+1} = x_k + \frac h2\big(3 f_k - f_{k-1}\big),$$
+which is second order. More past values give higher orders. [10.5.1]
+
+@ex 10.5.1 code
+title: Adams-Bashforth 2
+prompt:
+Write `ab2(f, t0, x0, T, n)` that computes $x_1$ with one Heun step and then uses AB2. Check second order on $\dot x = -2tx$, and count the function evaluations: about one per step.
+starter:
+import numpy as np
+
+def ab2(f, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1); x[0] = x0
+    k1 = f(t[0], x[0]); k2 = f(t[1], x[0] + h * k1)
+    x[1] = x[0] + h / 2 * (k1 + k2)            # Heun start
+    f_old = k1
+    for k in range(1, n):
+        f_new = f(t[k], x[k])
+        ...
+        f_old = f_new
+    return t, x
+
+f = lambda t, x: -2 * t * x
+for n in (20, 40, 80):
+    print(n, abs(ab2(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)))
+check:
+import numpy as np
+f = lambda t, x: -2 * t * x
+e = [abs(ab2(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)) for n in (100, 200)]
+assert 3.6 < e[0] / e[1] < 4.4, f"AB2 is second order, ratio {e[0] / e[1]:.2f}"
+cnt = [0]
+def g(t, x):
+    cnt[0] += 1; return -x
+ab2(g, 0.0, 1.0, 1.0, 50)
+assert cnt[0] <= 52, f"AB2 should use about one evaluation per step, used {cnt[0]} for 50 steps"
+solution:
+import numpy as np
+
+def ab2(f, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1); x[0] = x0
+    k1 = f(t[0], x[0]); k2 = f(t[1], x[0] + h * k1)
+    x[1] = x[0] + h / 2 * (k1 + k2)
+    f_old = k1
+    for k in range(1, n):
+        f_new = f(t[k], x[k])
+        x[k + 1] = x[k] + h / 2 * (3 * f_new - f_old)
+        f_old = f_new
+    return t, x
+
+f = lambda t, x: -2 * t * x
+for n in (20, 40, 80):
+    print(n, abs(ab2(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)))
+@end
+
+T: If the interpolation also includes the unknown $f_{k+1}$, you get the implicit **Adams-Moulton** methods. Including $f_{k+1}$ and $f_k$ gives the trapezoidal method again; including $f_{k+1}, f_k, f_{k-1}$ gives the third-order
+$$x_{k+1} = x_k + \frac{h}{12}\big(5 f_{k+1} + 8 f_k - f_{k-1}\big).$$
+Implicit, so more work per step, but more accurate and more stable than Adams-Bashforth of the same order. [10.5.2]
+
+@ex 10.5.2 quiz
+title: Adams-Moulton
+question:
+Which statement about Adams-Moulton methods is correct?
+options:
+- They are explicit, since they use only past values of $f$
+* The one-step Adams-Moulton method, using $f_k$ and $f_{k+1}$, is the implicit trapezoidal method
+- They need no starting values
+- The $k$-step Adams-Moulton method has order $k$, the same as Adams-Bashforth
+explain:
+Interpolating $f$ linearly through $(t_k, f_k)$ and $(t_{k+1}, f_{k+1})$ and integrating over one step gives $\tfrac h2(f_k + f_{k+1})$, the trapezoidal method. Because they use one more interpolation point, $k$-step Adams-Moulton methods have order $k + 1$, one more than Adams-Bashforth with $k$ steps.
+@end
+
+S: Solving a nonlinear equation in every step sounds expensive for a multistep method.
+
+T: Then don’t solve it exactly. **Predict** $x_{k+1}^{P}$ with Adams-Bashforth, **evaluate** $f$ there, **correct** with Adams-Moulton using that value in place of the unknown $f_{k+1}$, and **evaluate** again (PECE). Two evaluations per step, no Newton, and the corrector’s accuracy. [10.5.3]
+
+@ex 10.5.3 code
+title: Predictor-corrector
+prompt:
+Write `pece(f, t0, x0, T, n)` with AB2 as predictor and the trapezoidal method as corrector, starting with one Heun step. Compare its error with plain AB2 on $\dot x = -2tx$.
+starter:
+import numpy as np
+
+def pece(f, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1); x[0] = x0
+    k1 = f(t[0], x[0]); k2 = f(t[1], x[0] + h * k1)
+    x[1] = x[0] + h / 2 * (k1 + k2)
+    f_old = k1
+    for k in range(1, n):
+        f_k = f(t[k], x[k])
+        xp = ...                                  # predict (AB2)
+        fp = ...                                  # evaluate
+        x[k + 1] = ...                            # correct (trapezoidal)
+        f_old = f_k
+    return t, x
+
+f = lambda t, x: -2 * t * x
+for n in (20, 40, 80):
+    print(n, abs(pece(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)))
+check:
+import numpy as np
+f = lambda t, x: -2 * t * x
+e = [abs(pece(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)) for n in (200, 400)]
+assert 3.5 < e[0] / e[1] < 4.7, "PECE with AB2/trapezoid is second order"
+assert e[0] < 1e-5, f"PECE should be accurate, error {e[0]:.2e} at n = 100"
+solution:
+import numpy as np
+
+def pece(f, t0, x0, T, n):
+    h = (T - t0) / n
+    t = t0 + h * np.arange(n + 1)
+    x = np.zeros(n + 1); x[0] = x0
+    k1 = f(t[0], x[0]); k2 = f(t[1], x[0] + h * k1)
+    x[1] = x[0] + h / 2 * (k1 + k2)
+    f_old = k1
+    for k in range(1, n):
+        f_k = f(t[k], x[k])
+        xp = x[k] + h / 2 * (3 * f_k - f_old)
+        fp = f(t[k + 1], xp)
+        x[k + 1] = x[k] + h / 2 * (f_k + fp)
+        f_old = f_k
+    return t, x
+
+f = lambda t, x: -2 * t * x
+for n in (20, 40, 80):
+    print(n, abs(pece(f, 0.0, 1.0, 2.0, n)[1][-1] - np.exp(-4)))
+@end
+
+S: My equation is second order: a pendulum, $\ddot\theta = -\sin\theta$.
+
+T: Introduce the velocity as a new unknown: $x_1 = \theta$, $x_2 = \dot\theta$. Then
+$$\dot x_1 = x_2, \qquad \dot x_2 = -\sin x_1,$$
+a **first-order system**. Every method in this unit works unchanged on vectors: just let $x$ and $f$ be arrays. Any order-$m$ equation becomes a system of $m$ first-order equations this way. [10.6]
+
+@ex 10.6 code
+title: A second-order ODE as a system
+prompt:
+Write `pendulum(t, x)` returning $(\dot x_1, \dot x_2)$ as a NumPy array, and `rk4_system(f, t0, x0, T, n)` returning the array of states (shape `(n+1, 2)`). Integrate from $\theta = 1$, $\dot\theta = 0$ to $T = 10$ with 1000 steps, plot $\theta(t)$ and check that the energy $E = \tfrac12 \dot\theta^2 - \cos\theta$ is conserved to high accuracy.
+starter:
+import numpy as np
+import matplotlib.pyplot as plt
+
+def pendulum(t, x):
+    ...
+
+def rk4_system(f, t0, x0, T, n):
+    h = (T - t0) / n
+    X = np.zeros((n + 1, len(x0))); X[0] = x0
+    for k in range(n):
+        t, x = t0 + k * h, X[k]
+        ...
+    return X
+
+X = rk4_system(pendulum, 0.0, np.array([1.0, 0.0]), 10.0, 1000)
+E = 0.5 * X[:, 1]**2 - np.cos(X[:, 0])
+print("energy drift:", np.max(np.abs(E - E[0])))
+plt.plot(np.linspace(0, 10, 1001), X[:, 0]); plt.xlabel("t"); plt.ylabel("theta"); plt.show()
+check:
+import numpy as np
+assert np.allclose(pendulum(0.0, np.array([0.5, 2.0])), [2.0, -np.sin(0.5)]), "f(x) = (x2, -sin x1)"
+X = rk4_system(pendulum, 0.0, np.array([1.0, 0.0]), 10.0, 1000)
+assert X.shape == (1001, 2), "return all states, shape (n+1, 2)"
+E = 0.5 * X[:, 1]**2 - np.cos(X[:, 0])
+assert np.max(np.abs(E - E[0])) < 1e-8, "RK4 with h = 0.01 conserves the energy to about 1e-10"
+Y = rk4_system(lambda t, x: np.array([x[1], -x[0]]), 0.0, np.array([1.0, 0.0]), np.pi, 200)
+assert abs(Y[-1, 0] + 1) < 1e-8, "the harmonic oscillator from (1, 0) reaches -1 at t = pi"
+solution:
+import numpy as np
+import matplotlib.pyplot as plt
+
+def pendulum(t, x):
+    return np.array([x[1], -np.sin(x[0])])
+
+def rk4_system(f, t0, x0, T, n):
+    h = (T - t0) / n
+    X = np.zeros((n + 1, len(x0))); X[0] = x0
+    for k in range(n):
+        t, x = t0 + k * h, X[k]
+        k1 = f(t, x)
+        k2 = f(t + h / 2, x + h / 2 * k1)
+        k3 = f(t + h / 2, x + h / 2 * k2)
+        k4 = f(t + h, x + h * k3)
+        X[k + 1] = x + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+    return X
+
+X = rk4_system(pendulum, 0.0, np.array([1.0, 0.0]), 10.0, 1000)
+E = 0.5 * X[:, 1]**2 - np.cos(X[:, 0])
+print("energy drift:", np.max(np.abs(E - E[0])))
+plt.plot(np.linspace(0, 10, 1001), X[:, 0]); plt.xlabel("t"); plt.ylabel("theta"); plt.show()
+@end
+
+T: You can now solve almost any ODE accurately, as long as nothing explodes. Next unit is about exactly that.
+
+:: notebook 9

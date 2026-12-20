@@ -1,0 +1,330 @@
+title: Solving one nonlinear equation
+intro: The book treats linear systems first. We start with a single equation instead, because the ideas of fixed points and order of convergence are easiest to see in one dimension, and Unit 5 reuses them for matrices.
+
+S: How do I solve $x = \cos x$? There is no formula for $x$.
+
+T: Then we hunt for it. Write it as a root-finding problem, $f(x) = \cos x - x = 0$. Start with the simplest safe idea. $f(0) = 1 > 0$ and $f(1) = \cos 1 - 1 < 0$. If $f$ is continuous and changes sign on $[a, b]$, a root lies inside. Cut the interval in half, keep the half where the sign still changes, repeat. That is the **bisection method**. [4.4]
+
+S: How fast is it?
+
+T: Every step halves the bracket, so after $n$ steps the error is at most $(b - a)/2^{n+1}$. To reach a tolerance $\tau$ you need about $\log_2((b-a)/\tau)$ steps, whatever $f$ looks like. It **always converges** once you have a bracket, but only **linearly**: one binary digit per step, about 3.3 steps per decimal digit.
+
+@ex 4.4 code
+title: Bisection
+prompt:
+Write `bisection(f, a, b, tol)` that assumes $f(a)$ and $f(b)$ have opposite signs and halves the interval until $b - a < 2\,\text{tol}$. Return the midpoint and the number of halvings. Find the root of $\cos x - x$ on $[0, 1]$ to `tol = 1e-10`.
+starter:
+import math
+
+def bisection(f, a, b, tol):
+    fa = f(a)
+    n = 0
+    for _ in range(200):          # safety cap so an unfinished loop cannot hang
+        if b - a < 2 * tol:
+            break
+        m = (a + b) / 2
+        # keep the half [a, m] or [m, b] where the sign changes
+        ...
+        n += 1
+    return (a + b) / 2, n
+
+root, n = bisection(lambda x: math.cos(x) - x, 0.0, 1.0, 1e-10)
+print(root, n)
+check:
+import math
+root, n = bisection(lambda x: math.cos(x) - x, 0.0, 1.0, 1e-10)
+assert abs(root - 0.7390851332151607) < 1e-10, f"root should be 0.7390851332..., got {root}"
+assert 30 <= n <= 34, f"about log2(1/2e-10) = 32 halvings expected, got {n}"
+r2, _ = bisection(lambda x: x**3 - 2, 0.0, 2.0, 1e-12)
+assert abs(r2 - 2 ** (1 / 3)) < 1e-11, "should also find the cube root of 2 on [0, 2]"
+solution:
+import math
+
+def bisection(f, a, b, tol):
+    fa = f(a)
+    n = 0
+    while b - a >= 2 * tol:
+        m = (a + b) / 2
+        fm = f(m)
+        if fa * fm <= 0:      # sign change in [a, m]
+            b = m
+        else:                 # sign change in [m, b]
+            a, fa = m, fm
+        n += 1
+    return (a + b) / 2, n
+
+root, n = bisection(lambda x: math.cos(x) - x, 0.0, 1.0, 1e-10)
+print(root, n)
+@end
+
+S: Thirty-odd steps for ten digits feels slow. Can’t I just type `x = cos(x)` over and over?
+
+T: Try it: $x_{k+1} = \cos x_k$. It does converge here. This is a **fixed-point iteration** $x_{k+1} = F(x_k)$, and a solution of $x = F(x)$ is a **fixed point** of $F$. The question is when it converges.
+
+T: The **fixed-point theorem** (Banach) answers it. If $F$ maps an interval $I$ into itself and is a **contraction** there, meaning $|F(x) - F(y)| \le L |x - y|$ with $L < 1$, then $F$ has exactly one fixed point $x^*$ in $I$, and the iteration converges to it from any start in $I$, with $|x_k - x^*| \le L^k |x_0 - x^*|$. For differentiable $F$, $L$ is the largest value of $|F'|$ on $I$. [4.2.1]
+
+S: For $\cos$, $|F'(x)| = |\sin x| \le \sin 1 \approx 0.84$ on $[0, 1]$. So it converges, but each step only gains a factor of about $0.67$ near the root.
+
+T: Exactly, still linear. And if $|F'(x^*)| > 1$ the iteration runs away from the fixed point.
+
+@ex 4.2.1 code
+title: Fixed-point iteration
+prompt:
+Write `fixed_point(F, x0, tol, maxit)` that iterates $x_{k+1} = F(x_k)$ until $|x_{k+1} - x_k| < \text{tol}$. Return `(x, k)` on success and `(None, maxit)` if it does not converge within `maxit` steps.
+
+Try $F(x) = \cos x$, and the two rearrangements of $x^2 - 2 = 0$: $F_1(x) = 2/x$ and $F_2(x) = \tfrac12(x + 2/x)$. Which converge, and why? (Compute $|F'(\sqrt2)|$.)
+starter:
+import math
+
+def fixed_point(F, x0, tol=1e-12, maxit=200):
+    x = x0
+    for k in range(1, maxit + 1):
+        ...
+    return None, maxit
+
+print(fixed_point(math.cos, 1.0))
+print(fixed_point(lambda x: 2 / x, 1.0))
+print(fixed_point(lambda x: 0.5 * (x + 2 / x), 1.0))
+check:
+import math
+x, k = fixed_point(math.cos, 1.0)
+assert x is not None and abs(x - 0.7390851332151607) < 1e-11, "cos iteration should converge to 0.739085..."
+assert 40 < k < 120, "with L about 0.67 it needs roughly 60-70 steps"
+assert fixed_point(lambda x: 2 / x, 1.0)[0] is None, "F1 = 2/x has |F1'(sqrt 2)| = 1 and just oscillates: it should report failure"
+x2, k2 = fixed_point(lambda x: 0.5 * (x + 2 / x), 1.0)
+assert abs(x2 - math.sqrt(2)) < 1e-12 and k2 < 10, "F2 has F2'(sqrt 2) = 0 and converges very fast"
+solution:
+import math
+
+def fixed_point(F, x0, tol=1e-12, maxit=200):
+    x = x0
+    for k in range(1, maxit + 1):
+        x_new = F(x)
+        if abs(x_new - x) < tol:
+            return x_new, k
+        x = x_new
+    return None, maxit
+
+print(fixed_point(math.cos, 1.0))                     # L = sin(0.739) = 0.67: linear
+print(fixed_point(lambda x: 2 / x, 1.0))              # |F'| = 1: 1, 2, 1, 2, ... never converges
+print(fixed_point(lambda x: 0.5 * (x + 2 / x), 1.0))  # F'(x*) = 0: very fast
+@end
+
+S: The last one, $\tfrac12(x + 2/x)$, was amazingly fast. Where does it come from?
+
+T: From the best possible choice of $F$. Stand at $x_k$, replace $f$ by its tangent line $f(x_k) + f'(x_k)(x - x_k)$, and solve the tangent for zero:
+$$x_{k+1} = x_k - \frac{f(x_k)}{f'(x_k)}.$$
+That is **Newton’s method**. For $f(x) = x^2 - 2$ it is exactly $\tfrac12(x + 2/x)$, the Babylonian square root. [4.2]
+
+@ex 4.2 code
+title: Newton’s method by hand
+prompt:
+Write `newton_step(f, df, x)` returning one Newton update. Starting from $x_0 = 1$, apply it 6 times to $f(x) = x^2 - 2$ and print each iterate with its error $|x_k - \sqrt 2|$. Store the iterates in a list `xs` (including $x_0$).
+starter:
+import math
+
+def newton_step(f, df, x):
+    ...
+
+f = lambda x: x * x - 2
+df = lambda x: 2 * x
+xs = [1.0]
+for k in range(6):
+    xs.append(newton_step(f, df, xs[-1]))
+for x in xs:
+    print(f"{x:.16f}  {abs(x - math.sqrt(2)):.2e}")
+check:
+import math
+assert newton_step(lambda x: x * x - 2, lambda x: 2 * x, 1.0) == 1.5, "from x0 = 1 the first step gives 1.5"
+assert len(xs) == 7 and abs(xs[-1] - math.sqrt(2)) < 1e-15, "six steps should reach sqrt(2) to machine precision"
+assert abs(newton_step(math.sin, math.cos, 3.0) - (3.0 - math.tan(3.0))) < 1e-15, "the step is x - f(x)/f'(x)"
+solution:
+import math
+
+def newton_step(f, df, x):
+    return x - f(x) / df(x)
+
+f = lambda x: x * x - 2
+df = lambda x: 2 * x
+xs = [1.0]
+for k in range(6):
+    xs.append(newton_step(f, df, xs[-1]))
+for x in xs:
+    print(f"{x:.16f}  {abs(x - math.sqrt(2)):.2e}")
+@end
+
+S: The errors were $10^{-1}, 10^{-3}, 10^{-6}, 10^{-12}$. The number of correct digits doubles every step!
+
+T: That is **quadratic convergence**. In general a sequence converges with **order** $p$ if
+$$|x_{k+1} - x^*| \le C\,|x_k - x^*|^p.$$
+$p = 1$ (with $C < 1$) is linear, like bisection and plain fixed-point iteration. $p = 2$ is quadratic. Newton is a fixed-point iteration with $F(x) = x - f/f'$, and a short computation gives $F'(x^*) = 0$ at a **simple root** ($f'(x^*) \ne 0$). Expanding $F$ around $x^*$ to second order then gives $e_{k+1} \approx \tfrac{f''(x^*)}{2 f'(x^*)} e_k^2$. [4.2.2]
+
+S: Can I read the order off my numbers?
+
+T: Yes. If $e_{k+1} \approx C e_k^p$, then $p \approx \log(e_{k+1}/e_k) / \log(e_k/e_{k-1})$.
+
+@ex 4.2.2 code
+title: Measure the order of convergence
+prompt:
+Write `orders(errs)` that takes a list of errors $e_0, e_1, \ldots$ and returns the list of estimates $p_k = \log(e_{k+1}/e_k) / \log(e_k/e_{k-1})$. Apply it to Newton for $x^2 - 2$ and to bisection-like errors $e_k = 2^{-k}$.
+starter:
+import math
+
+def orders(errs):
+    ...
+
+# Newton errors for x^2 - 2 from x0 = 1 (stop before they hit zero)
+x, errs = 1.0, []
+for _ in range(4):
+    errs.append(abs(x - math.sqrt(2)))
+    x = x - (x * x - 2) / (2 * x)
+print("Newton:", orders(errs))
+print("halving:", orders([2.0**-k for k in range(8)]))
+check:
+import math
+x, e = 1.0, []
+for _ in range(4):
+    e.append(abs(x - math.sqrt(2))); x = x - (x * x - 2) / (2 * x)
+p = orders(e)
+assert p is not None and len(p) == len(e) - 2, "for n errors you get n-2 estimates"
+assert abs(p[-1] - 2) < 0.15, f"Newton's order should be about 2, got {p}"
+q = orders([2.0**-k for k in range(8)])
+assert all(abs(v - 1) < 1e-12 for v in q), "halving errors have order exactly 1"
+solution:
+import math
+
+def orders(errs):
+    return [math.log(errs[k + 1] / errs[k]) / math.log(errs[k] / errs[k - 1])
+            for k in range(1, len(errs) - 1)]
+
+x, errs = 1.0, []
+for _ in range(4):
+    errs.append(abs(x - math.sqrt(2)))
+    x = x - (x * x - 2) / (2 * x)
+print("Newton:", orders(errs))
+print("halving:", orders([2.0**-k for k in range(8)]))
+@end
+
+S: What if I can’t compute $f'$? My function comes out of a simulation.
+
+T: Replace the tangent by the **secant** through the last two points. Then $f'(x_k) \approx \tfrac{f(x_k) - f(x_{k-1})}{x_k - x_{k-1}}$ and
+$$x_{k+1} = x_k - f(x_k)\,\frac{x_k - x_{k-1}}{f(x_k) - f(x_{k-1})}.$$
+The **secant method** needs one new function value per step and no derivative. Its order is the golden ratio, $p = \tfrac{1 + \sqrt5}{2} \approx 1.618$. Per function evaluation it is often faster than Newton. [4.3]
+
+@ex 4.3 code
+title: The secant method
+prompt:
+Write `secant(f, x0, x1, tol, maxit)` that returns the list of all iterates, starting with `[x0, x1]`, and stops when $|x_{k+1} - x_k| < \text{tol}$. Use it on $\cos x - x$ from $x_0 = 0$, $x_1 = 1$, then estimate the order from the errors.
+starter:
+import math
+
+def secant(f, x0, x1, tol=1e-14, maxit=50):
+    xs = [x0, x1]
+    for _ in range(maxit):
+        ...
+    return xs
+
+xs = secant(lambda x: math.cos(x) - x, 0.0, 1.0)
+root = xs[-1]
+errs = [abs(x - root) for x in xs[:-2]]
+print(len(xs), root)
+print([math.log(errs[k+1] / errs[k]) / math.log(errs[k] / errs[k-1]) for k in range(1, len(errs) - 1)])
+check:
+import math
+xs = secant(lambda x: math.cos(x) - x, 0.0, 1.0)
+assert abs(xs[-1] - 0.7390851332151607) < 1e-14, "should converge to 0.739085..."
+assert 6 <= len(xs) <= 12, f"secant needs about 6-8 iterations here, you returned {len(xs)} iterates"
+assert xs[0] == 0.0 and xs[1] == 1.0, "the list should start with x0, x1"
+solution:
+import math
+
+def secant(f, x0, x1, tol=1e-14, maxit=50):
+    xs = [x0, x1]
+    for _ in range(maxit):
+        a, b = xs[-2], xs[-1]
+        fa, fb = f(a), f(b)
+        if fb == fa:
+            break
+        c = b - fb * (b - a) / (fb - fa)
+        xs.append(c)
+        if abs(c - b) < tol:
+            break
+    return xs
+
+xs = secant(lambda x: math.cos(x) - x, 0.0, 1.0)
+root = xs[-1]
+errs = [abs(x - root) for x in xs[:-2]]
+print(len(xs), root)
+print([math.log(errs[k+1] / errs[k]) / math.log(errs[k] / errs[k-1]) for k in range(1, len(errs) - 1)])  # tends to 1.6
+@end
+
+T: Now try Newton on $f(x) = (x - 1)^2$, a **double root**.
+
+S: Everything got slow, the error only halves each step. And when I add a tiny $10^{-12}$ to $f$, the root moves by $10^{-6}$!
+
+T: Both effects have the same cause. Root finding is the inverse problem of evaluating $f$: given a value $0$, find $x$. Near a root, an error $\delta$ in $f$ moves the root by about $\delta / |f'(x^*)|$. So the **condition number of a root** is $\sim 1/|f'(x^*)|$. If $f$ is flat at the root, the root is ill-conditioned. At a double root $f'(x^*) = 0$: the root moves by $\sqrt{\delta}$, and half your digits are gone no matter which method you use. That is Unit 2 again. [4.1]
+
+@ex 4.1 quiz
+title: Conditioning of a double root
+question:
+You compute the root of $f(x) = (x - 1)^2$ in double precision. Evaluating $f$ carries an absolute error of about $\delta = 10^{-16}$. Roughly how accurately can *any* method locate the root?
+options:
+- To about $10^{-16}$, since that is machine precision
+* To about $10^{-8}$, since the computed root can sit anywhere where $(x-1)^2 \lesssim \delta$
+- To about $10^{-32}$, since the error is squared
+- Exactly, since 1 is a machine number
+explain:
+Every $x$ with $(x - 1)^2 < \delta$ looks like a root to the computer, and that is the interval $|x - 1| < \sqrt{\delta} = 10^{-8}$. A flat function makes the root ill-conditioned: for a simple root the uncertainty is $\delta/|f'(x^*)|$, and at a root of multiplicity $m$ it is about $\delta^{1/m}$.
+@end
+
+S: How do I write Newton so it is safe to use?
+
+T: Put it together with sensible **stopping criteria**. Stop when the step is small relative to $x$, $|x_{k+1} - x_k| \le \tau (1 + |x_k|)$, and also cap the number of iterations, since Newton can diverge or cycle from a bad start. Guard against $f'(x_k) = 0$. A small $|f(x_k)|$ alone is not enough for a flat function, and a small step alone can stall, so many codes check both. [4.2.3]
+
+@ex 4.2.3 code
+title: A careful Newton solver
+prompt:
+Write `newton(f, df, x0, tol=1e-12, maxit=50)` that returns `(x, iterations, converged)`. Stop with `converged=True` when $|x_{k+1} - x_k| \le \text{tol}\,(1 + |x_k|)$. Return `converged=False` if $f'(x_k) = 0$ or if `maxit` is reached.
+starter:
+def newton(f, df, x0, tol=1e-12, maxit=50):
+    x = x0
+    for k in range(1, maxit + 1):
+        d = df(x)
+        ...
+    return x, maxit, False
+
+print(newton(lambda x: x**3 - 2*x - 5, lambda x: 3*x**2 - 2, 2.0))   # Newton's own example
+print(newton(lambda x: (x - 1)**2, lambda x: 2*(x - 1), 2.0))        # double root: slow
+print(newton(lambda x: x**2 + 1, lambda x: 2*x, 0.0))                # f'(0) = 0
+check:
+x, k, ok = newton(lambda x: x**3 - 2*x - 5, lambda x: 3*x**2 - 2, 2.0)
+assert ok and abs(x - 2.0945514815423265) < 1e-12 and k <= 8, "Newton's example converges in about 5 steps to 2.0945514815..."
+x, k, ok = newton(lambda x: x**2 + 1, lambda x: 2*x, 0.0)
+assert ok is False, "f'(0) = 0 must stop with converged=False"
+x, k, ok = newton(lambda x: x**2 + 1, lambda x: 2*x, 0.5, maxit=30)
+assert ok is False and k == 30, "x^2 + 1 has no real root: the solver must give up after maxit"
+x, k, ok = newton(lambda x: (x - 1)**2, lambda x: 2*(x - 1), 2.0)
+assert ok and abs(x - 1) < 1e-6 and k > 20, "on a double root Newton is only linear"
+solution:
+def newton(f, df, x0, tol=1e-12, maxit=50):
+    x = x0
+    for k in range(1, maxit + 1):
+        d = df(x)
+        if d == 0:
+            return x, k, False
+        x_new = x - f(x) / d
+        if abs(x_new - x) <= tol * (1 + abs(x)):
+            return x_new, k, True
+        x = x_new
+    return x, maxit, False
+
+print(newton(lambda x: x**3 - 2*x - 5, lambda x: 3*x**2 - 2, 2.0))
+print(newton(lambda x: (x - 1)**2, lambda x: 2*(x - 1), 2.0))
+print(newton(lambda x: x**2 + 1, lambda x: 2*x, 0.0))
+@end
+
+:: lab roots
+
+T: You now have a toolbox: bisection is safe and slow, fixed-point iteration converges when $F$ contracts, Newton is fast near a simple root, secant needs no derivative. In practice, codes combine them: bracket with bisection, finish with Newton or secant.
+
+:: notebook 2

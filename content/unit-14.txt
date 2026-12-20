@@ -1,0 +1,392 @@
+title: Space and time together: PDEs
+intro: The last unit puts the whole course to work. Partial differential equations become ODE systems (Unit 12), large sparse linear systems (Units 5 and 6), and stability questions (Unit 13), depending on their type.
+
+S: Now my unknown depends on $x$ and $t$: temperature in a rod, a vibrating string, an electric potential.
+
+T: Meet the three **model problems**, one per type of second-order PDE. The **Poisson equation** $-\Delta u = f$ is **elliptic**: a steady state, where every point depends on every other. The **heat equation** $u_t = \kappa\, u_{xx}$ is **parabolic**: it smooths and forgets. The **wave equation** $u_{tt} = c^2 u_{xx}$ is **hyperbolic**: information travels at finite speed and nothing is smoothed. [11]
+
+T: And three **method families**. **Collocation** (finite differences) asks the PDE to hold exactly at grid points. **Galerkin** methods (finite elements) ask the residual to be orthogonal to a space of test functions. **Spectral methods** expand the solution in global functions like the Fourier modes of Unit 10. We use collocation: replace derivatives by the finite differences of Unit 11.
+
+@ex 11 quiz
+title: Types and methods
+question:
+Which pairing is correct?
+options:
+- Heat equation: hyperbolic, information travels at finite speed
+* Poisson equation: elliptic, a boundary value problem where the solution at each point depends on all the boundary data
+- Wave equation: parabolic, solutions are smoothed over time
+- Galerkin methods require the PDE to hold exactly at grid points
+explain:
+Elliptic problems such as Poisson describe equilibria; there is no time, and every boundary value influences every interior point. The heat equation is parabolic (it smooths and has infinite propagation speed); the wave equation is hyperbolic (finite speed, no smoothing). Requiring the equation to hold exactly at grid points is collocation; Galerkin methods require orthogonality of the residual to test functions.
+@end
+
+S: Let’s start with heat in a rod: $u_t = u_{xx}$ on $0 < x < 1$, with $u = 0$ at both ends.
+
+T: Discretize only space. Put grid points $x_j = j\,\Delta x$, $j = 1, \dots, N$, with $\Delta x = 1/(N + 1)$, and let $u_j(t) \approx u(x_j, t)$. The second difference turns the PDE into
+$$\dot u_j = \frac{u_{j-1} - 2u_j + u_{j+1}}{\Delta x^2}, \qquad \text{that is}\quad \dot u = A u,$$
+an ODE system with a tridiagonal matrix. This is the **method of lines**: every tool from Unit 12 now applies. The eigenvalues of $A$ lie between about $-\pi^2$ and $-4/\Delta x^2$, so the system becomes very **stiff** as the grid is refined. [11.1]
+
+@ex 11.1 code
+title: The method of lines
+prompt:
+Write `heat_matrix(N)` returning the $N \times N$ matrix $A$ above (with $\Delta x = 1/(N+1)$). For $N = 50$ compute its smallest and largest eigenvalue magnitudes and the stiffness ratio. Compare with $\pi^2$ and $4/\Delta x^2$.
+starter:
+import numpy as np
+
+def heat_matrix(N):
+    dx = 1.0 / (N + 1)
+    ...
+
+N = 50
+A = heat_matrix(N)
+lam = np.linalg.eigvalsh(A)
+dx = 1 / (N + 1)
+print("smallest |lambda|:", abs(lam).min(), " pi^2 =", np.pi**2)
+print("largest  |lambda|:", abs(lam).max(), " 4/dx^2 =", 4 / dx**2)
+print("stiffness ratio:", abs(lam).max() / abs(lam).min())
+check:
+import numpy as np
+A = heat_matrix(3)
+assert A.shape == (3, 3) and np.allclose(A, 16 * np.array([[-2, 1, 0], [1, -2, 1], [0, 1, -2]])), "for N = 3, dx = 1/4 and A = tridiag(1, -2, 1) / dx^2"
+lam = np.linalg.eigvalsh(heat_matrix(50))
+assert abs(abs(lam).min() - np.pi**2) < 0.01, "the slowest mode decays like exp(-pi^2 t)"
+solution:
+import numpy as np
+
+def heat_matrix(N):
+    dx = 1.0 / (N + 1)
+    return (np.diag(-2 * np.ones(N)) + np.diag(np.ones(N - 1), 1) + np.diag(np.ones(N - 1), -1)) / dx**2
+
+N = 50
+A = heat_matrix(N)
+lam = np.linalg.eigvalsh(A)
+dx = 1 / (N + 1)
+print("smallest |lambda|:", abs(lam).min(), " pi^2 =", np.pi**2)
+print("largest  |lambda|:", abs(lam).max(), " 4/dx^2 =", 4 / dx**2)
+print("stiffness ratio:", abs(lam).max() / abs(lam).min())
+@end
+
+S: I’ll just use explicit Euler in time, then.
+
+T: That gives the **explicit Richardson method** (often called FTCS, forward in time, centred in space):
+$$u_j^{n+1} = u_j^n + r\,\big(u_{j-1}^n - 2u_j^n + u_{j+1}^n\big), \qquad r = \frac{\Delta t}{\Delta x^2}.$$
+Simple and cheap. But recall Unit 13: Euler needs $\Delta t\,|\lambda_{\max}| \le 2$, and $|\lambda_{\max}| \approx 4/\Delta x^2$. So it is stable only for
+$$r = \frac{\Delta t}{\Delta x^2} \le \frac12 .$$
+Halve $\Delta x$ and you must quarter $\Delta t$. [11.1.1]
+
+@ex 11.1.1 code
+title: Explicit Richardson and its time-step limit
+prompt:
+Write `ftcs(u0, r, steps)` that applies the explicit scheme with zero boundary values (`u0` holds only the interior values). Start from $u_0(x) = \sin(\pi x) + 0.1 \sin(20\pi x)$ with $N = 49$ and run to $t = 0.1$ with $r = 0.45$ and $r = 0.55$.
+starter:
+import numpy as np
+
+def ftcs(u0, r, steps):
+    u = np.array(u0, dtype=float)
+    for _ in range(steps):
+        up = np.concatenate([[0.0], u, [0.0]])          # add boundary zeros
+        u = ...
+    return u
+
+N = 49
+dx = 1 / (N + 1)
+x = dx * np.arange(1, N + 1)
+u0 = np.sin(np.pi * x) + 0.1 * np.sin(20 * np.pi * x)
+for r in (0.45, 0.55):
+    steps = int(round(0.1 / (r * dx**2)))
+    u = ftcs(u0, r, steps)
+    print(r, steps, "max |u| =", np.max(np.abs(u)), " exact max ~", np.exp(-np.pi**2 * 0.1))
+check:
+import numpy as np
+N = 49; dx = 1 / (N + 1); x = dx * np.arange(1, N + 1)
+u0 = np.sin(np.pi * x) + 0.1 * np.sin(20 * np.pi * x)
+u = ftcs(u0, 0.45, int(round(0.1 / (0.45 * dx**2))))
+assert np.max(np.abs(u - np.exp(-np.pi**2 * 0.1) * np.sin(np.pi * x))) < 1e-3, "with r = 0.45 the scheme is stable and accurate"
+v = ftcs(u0, 0.55, int(round(0.1 / (0.55 * dx**2))))
+assert not np.all(np.abs(v) < 10), "with r = 0.55 the scheme must blow up"
+solution:
+import numpy as np
+
+def ftcs(u0, r, steps):
+    u = np.array(u0, dtype=float)
+    for _ in range(steps):
+        up = np.concatenate([[0.0], u, [0.0]])
+        u = u + r * (up[:-2] - 2 * u + up[2:])
+    return u
+
+N = 49
+dx = 1 / (N + 1)
+x = dx * np.arange(1, N + 1)
+u0 = np.sin(np.pi * x) + 0.1 * np.sin(20 * np.pi * x)
+for r in (0.45, 0.55):
+    steps = int(round(0.1 / (r * dx**2)))
+    u = ftcs(u0, r, steps)
+    print(r, steps, "max |u| =", np.max(np.abs(u)), " exact max ~", np.exp(-np.pi**2 * 0.1))
+@end
+
+S: That limit is terrible on fine grids.
+
+T: That is Unit 13 again: the semi-discrete system is stiff, so use an A-stable method. The implicit trapezoidal method in time gives **Crank-Nicolson**:
+$$\Big(I - \tfrac{\Delta t}{2} A\Big) u^{n+1} = \Big(I + \tfrac{\Delta t}{2} A\Big) u^n .$$
+It is second order in both $\Delta t$ and $\Delta x$ and **unconditionally stable**: any $\Delta t$ is allowed. Each step is a tridiagonal solve, which costs $O(N)$. [11.1.2]
+
+@ex 11.1.2 code
+title: Crank-Nicolson
+prompt:
+Write `crank_nicolson(u0, dt, steps, A)` using the matrix from 11.1. Solve the heat equation from $u_0 = \sin(\pi x)$ to $t = 0.1$ with $N = 49$ and only 10 time steps ($r = 25$, fifty times the explicit limit), and compare with the exact $e^{-\pi^2 t}\sin(\pi x)$.
+starter:
+import numpy as np
+
+def heat_matrix(N):
+    dx = 1.0 / (N + 1)
+    return (np.diag(-2 * np.ones(N)) + np.diag(np.ones(N - 1), 1) + np.diag(np.ones(N - 1), -1)) / dx**2
+
+def crank_nicolson(u0, dt, steps, A):
+    I = np.eye(len(u0))
+    L = ...
+    R = ...
+    u = np.array(u0, dtype=float)
+    for _ in range(steps):
+        u = np.linalg.solve(L, R @ u)
+    return u
+
+N = 49
+x = np.arange(1, N + 1) / (N + 1)
+A = heat_matrix(N)
+u = crank_nicolson(np.sin(np.pi * x), 0.01, 10, A)
+print("max error:", np.max(np.abs(u - np.exp(-np.pi**2 * 0.1) * np.sin(np.pi * x))))
+check:
+import numpy as np
+N = 49; x = np.arange(1, N + 1) / (N + 1); A = heat_matrix(N)
+u = crank_nicolson(np.sin(np.pi * x), 0.01, 10, A)
+assert np.max(np.abs(u - np.exp(-np.pi**2 * 0.1) * np.sin(np.pi * x))) < 2e-3, "Crank-Nicolson is accurate even with r = 25"
+v = crank_nicolson(np.sin(np.pi * x) + np.sin(30 * np.pi * x), 0.05, 20, A)
+assert np.all(np.isfinite(v)) and np.max(np.abs(v)) < 2, "and stable for any time step"
+solution:
+import numpy as np
+
+def heat_matrix(N):
+    dx = 1.0 / (N + 1)
+    return (np.diag(-2 * np.ones(N)) + np.diag(np.ones(N - 1), 1) + np.diag(np.ones(N - 1), -1)) / dx**2
+
+def crank_nicolson(u0, dt, steps, A):
+    I = np.eye(len(u0))
+    L = I - dt / 2 * A
+    R = I + dt / 2 * A
+    u = np.array(u0, dtype=float)
+    for _ in range(steps):
+        u = np.linalg.solve(L, R @ u)
+    return u
+
+N = 49
+x = np.arange(1, N + 1) / (N + 1)
+A = heat_matrix(N)
+u = crank_nicolson(np.sin(np.pi * x), 0.01, 10, A)
+print("max error:", np.max(np.abs(u - np.exp(-np.pi**2 * 0.1) * np.sin(np.pi * x))))
+@end
+
+S: What about the steady state, Poisson’s equation $-\Delta u = f$ on a square?
+
+T: No time at all, so the whole problem becomes one linear system. On an $m \times m$ grid with spacing $h$, replace both second derivatives by differences:
+$$\frac{4u_{i,j} - u_{i-1,j} - u_{i+1,j} - u_{i,j-1} - u_{i,j+1}}{h^2} = f_{i,j}.$$
+This is the **5-point stencil**. Numbering the unknowns row by row gives a sparse SPD matrix of size $m^2$, with at most 5 non-zeros per row. It can be built as $A = I \otimes T + T \otimes I$ with $T = \operatorname{tridiag}(-1, 2, -1)/h^2$. For large grids, Jacobi, SOR (Unit 5) or preconditioned CG (Unit 6) solve it. The error is $O(h^2)$. [11.2]
+
+@ex 11.2 code
+title: Poisson with the 5-point stencil
+prompt:
+Write `laplacian_2d(m)` with `np.kron`, solve $-\Delta u = 2\pi^2 \sin(\pi x)\sin(\pi y)$ on the unit square with zero boundary values for $m = 10, 20, 40$ (exact solution $\sin(\pi x)\sin(\pi y)$), and confirm the error drops by about 4 when $h$ halves.
+starter:
+import numpy as np
+
+def laplacian_2d(m):
+    h = 1.0 / (m + 1)
+    T = (2 * np.eye(m) - np.eye(m, k=1) - np.eye(m, k=-1)) / h**2
+    ...
+
+def solve_poisson(m):
+    h = 1.0 / (m + 1)
+    x = h * np.arange(1, m + 1)
+    X, Y = np.meshgrid(x, x)
+    f = 2 * np.pi**2 * np.sin(np.pi * X) * np.sin(np.pi * Y)
+    u = np.linalg.solve(laplacian_2d(m), f.ravel())
+    return np.max(np.abs(u - (np.sin(np.pi * X) * np.sin(np.pi * Y)).ravel()))
+
+for m in (10, 20, 40):
+    print(m, solve_poisson(m))
+check:
+import numpy as np
+A = laplacian_2d(3)
+assert A.shape == (9, 9) and np.allclose(A, A.T), "for m = 3 the matrix is 9 x 9 and symmetric"
+assert np.allclose(A[4], 16 * np.array([0, -1, 0, -1, 4, -1, 0, -1, 0])), "the centre row is the 5-point stencil / h^2"
+e = [solve_poisson(m) for m in (19, 39)]
+assert 3.6 < e[0] / e[1] < 4.4, "the 5-point stencil is second order"
+solution:
+import numpy as np
+
+def laplacian_2d(m):
+    h = 1.0 / (m + 1)
+    T = (2 * np.eye(m) - np.eye(m, k=1) - np.eye(m, k=-1)) / h**2
+    I = np.eye(m)
+    return np.kron(I, T) + np.kron(T, I)
+
+def solve_poisson(m):
+    h = 1.0 / (m + 1)
+    x = h * np.arange(1, m + 1)
+    X, Y = np.meshgrid(x, x)
+    f = 2 * np.pi**2 * np.sin(np.pi * X) * np.sin(np.pi * Y)
+    u = np.linalg.solve(laplacian_2d(m), f.ravel())
+    return np.max(np.abs(u - (np.sin(np.pi * X) * np.sin(np.pi * Y)).ravel()))
+
+for m in (10, 20, 40):
+    print(m, solve_poisson(m))
+@end
+
+S: And waves?
+
+T: For $u_{tt} = c^2 u_{xx}$ on the whole line, d’Alembert’s solution is $u(x, t) = F(x - ct) + G(x + ct)$: two shapes travelling left and right at speed $c$. The lines $x \pm ct = \text{const}$ are the **characteristics**, and information moves only along them. So $u(x, t)$ depends only on the initial data in $[x - ct,\, x + ct]$: its **domain of dependence**. Nothing outside that interval can influence it. [11.3]
+
+@ex 11.3 quiz
+title: Domain of dependence
+question:
+For $u_{tt} = 4\,u_{xx}$ (so $c = 2$), on which part of the initial data does $u(x = 1, t = 3)$ depend?
+options:
+- On all of the initial data, since PDE solutions depend on everything
+* Only on the initial data on $[1 - 6,\ 1 + 6] = [-5, 7]$
+- Only on the initial data at $x = 1$
+- Only on the initial data on $[1 - 3,\ 1 + 3] = [-2, 4]$
+explain:
+The characteristics through $(1, 3)$ are $x \pm 2t = \text{const}$; they hit $t = 0$ at $x = 1 \mp 2 \cdot 3$. The domain of dependence is $[x - ct,\ x + ct] = [-5, 7]$. The last option forgets the speed $c = 2$. “Depends on everything” is true for elliptic and parabolic problems, not hyperbolic ones.
+@end
+
+T: To compute it, use central differences in both $x$ and $t$, the **leapfrog** scheme:
+$$u_j^{n+1} = 2u_j^n - u_j^{n-1} + C^2\big(u_{j+1}^n - 2u_j^n + u_{j-1}^n\big), \qquad C = \frac{c\,\Delta t}{\Delta x}.$$
+It needs two starting levels: from $u(x, 0) = g$ and $u_t(x, 0) = 0$, a Taylor step gives $u_j^1 = g_j + \tfrac{C^2}{2}(g_{j+1} - 2g_j + g_{j-1})$. The number $C$ is the **Courant number**. Its stencil connects each new point to its neighbours along a diamond that mimics the characteristics. [11.3.1]
+
+@ex 11.3.1 code
+title: Leapfrog for the wave equation
+prompt:
+Write `leapfrog(g, C, steps)` for a string with fixed ends ($u = 0$ at both ends; `g` holds all grid values including the two boundary zeros). Return the solution after `steps` steps. Test with $g = \sin(\pi x)$, $c = 1$, $\Delta x = 1/100$, $C = 0.9$, up to $t \approx 1$, against the standing wave $\cos(\pi t)\sin(\pi x)$.
+starter:
+import numpy as np
+
+def leapfrog(g, C, steps):
+    u_old = np.array(g, dtype=float)
+    u = u_old.copy()
+    u[1:-1] = g[1:-1] + C**2 / 2 * (g[2:] - 2 * g[1:-1] + g[:-2])   # first step
+    for _ in range(steps - 1):
+        u_new = np.zeros_like(u)
+        u_new[1:-1] = ...
+        u_old, u = u, u_new
+    return u
+
+dx = 0.01
+x = np.arange(0, 1 + dx / 2, dx)
+C = 0.9
+dt = C * dx
+steps = int(round(1.0 / dt))
+u = leapfrog(np.sin(np.pi * x), C, steps)
+print("t =", steps * dt, " max error:", np.max(np.abs(u - np.cos(np.pi * steps * dt) * np.sin(np.pi * x))))
+check:
+import numpy as np
+dx = 0.01; x = np.arange(0, 1 + dx / 2, dx); C = 0.9; dt = C * dx; steps = int(round(1.0 / dt))
+u = leapfrog(np.sin(np.pi * x), C, steps)
+assert np.max(np.abs(u - np.cos(np.pi * steps * dt) * np.sin(np.pi * x))) < 1e-3, "leapfrog with C = 0.9 should match the standing wave to about 1e-4"
+assert u[0] == 0 and u[-1] == 0, "the ends of the string stay fixed"
+solution:
+import numpy as np
+
+def leapfrog(g, C, steps):
+    u_old = np.array(g, dtype=float)
+    u = u_old.copy()
+    u[1:-1] = g[1:-1] + C**2 / 2 * (g[2:] - 2 * g[1:-1] + g[:-2])
+    for _ in range(steps - 1):
+        u_new = np.zeros_like(u)
+        u_new[1:-1] = 2 * u[1:-1] - u_old[1:-1] + C**2 * (u[2:] - 2 * u[1:-1] + u[:-2])
+        u_old, u = u, u_new
+    return u
+
+dx = 0.01
+x = np.arange(0, 1 + dx / 2, dx)
+C = 0.9
+dt = C * dx
+steps = int(round(1.0 / dt))
+u = leapfrog(np.sin(np.pi * x), C, steps)
+print("t =", steps * dt, " max error:", np.max(np.abs(u - np.cos(np.pi * steps * dt) * np.sin(np.pi * x))))
+@end
+
+S: The scheme only talks to neighbours. Does it respect the domain of dependence?
+
+T: Count. Each step reaches one grid point further left and right. After $n$ steps, $u_j^n$ depends on initial values at $j - n, \dots, j + n$, the interval $[x_j - n\Delta x,\ x_j + n\Delta x]$. With $t = n\Delta t$ that is $[x - t\,\Delta x/\Delta t,\ x + t\,\Delta x/\Delta t]$: the **numerical domain of dependence**, which spreads at the grid speed $\Delta x / \Delta t$. Compare it with the true one, $[x - ct,\ x + ct]$. [11.3.2]
+
+@ex 11.3.2 quiz
+title: Numerical domain of dependence
+question:
+With $\Delta x = 0.01$ and $\Delta t = 0.02$ you solve $u_{tt} = u_{xx}$ ($c = 1$) with leapfrog. At $t = 1$, how wide is the numerical domain of dependence of a grid point, compared with the true one?
+options:
+* Numerical: $\pm 0.5$ around $x$; true: $\pm 1$. The scheme cannot see data that the true solution depends on
+- Numerical: $\pm 2$ around $x$; true: $\pm 1$. The scheme sees too much, which only costs accuracy
+- Both are $\pm 1$, since the scheme is consistent
+- Numerical: $\pm 50$ grid points, which equals $\pm 1$
+explain:
+After $n = t/\Delta t = 50$ steps the stencil reaches $\pm 50$ points, that is $\pm 50 \cdot 0.01 = \pm 0.5$. The true solution depends on $[x - 1, x + 1]$. Data in $0.5 < |y - x| \le 1$ influences the true solution but can never reach the numerical one: no convergence is possible. That is the CFL argument, next.
+@end
+
+T: That comparison is the **Courant-Friedrichs-Lewy condition**: a scheme can only converge if its numerical domain of dependence contains the true one. For leapfrog, $\Delta x/\Delta t \ge c$, that is
+$$C = \frac{c\,\Delta t}{\Delta x} \le 1 .$$
+It is necessary for every explicit scheme, and for leapfrog it is also sufficient for stability. Violate it and the highest grid frequencies grow exponentially, just like explicit Euler outside its stability region. [11.3.3]
+
+@ex 11.3.3 code
+title: The CFL limit
+prompt:
+Write `max_stable_dt(c, dx)` returning the largest $\Delta t$ allowed by the CFL condition for leapfrog. Then run `leapfrog` (provided) with $C = 1.0$ and $C = 1.05$ for 400 steps on a small bump and see the second explode.
+starter:
+import numpy as np
+
+def leapfrog(g, C, steps):
+    u_old = np.array(g, dtype=float); u = u_old.copy()
+    u[1:-1] = g[1:-1] + C**2 / 2 * (g[2:] - 2 * g[1:-1] + g[:-2])
+    for _ in range(steps - 1):
+        u_new = np.zeros_like(u)
+        u_new[1:-1] = 2 * u[1:-1] - u_old[1:-1] + C**2 * (u[2:] - 2 * u[1:-1] + u[:-2])
+        u_old, u = u, u_new
+    return u
+
+def max_stable_dt(c, dx):
+    ...
+
+x = np.linspace(0, 1, 201)
+g = np.exp(-200 * (x - 0.5)**2); g[0] = g[-1] = 0
+print("max dt for c = 2, dx = 0.005:", max_stable_dt(2.0, 0.005))
+for C in (1.0, 1.05):
+    print(C, np.max(np.abs(leapfrog(g, C, 400))))
+check:
+import numpy as np
+assert abs(max_stable_dt(2.0, 0.005) - 0.0025) < 1e-15, "C = c dt / dx <= 1 gives dt <= dx / c"
+x = np.linspace(0, 1, 201); g = np.exp(-200 * (x - 0.5)**2); g[0] = g[-1] = 0
+assert np.max(np.abs(leapfrog(g, 1.0, 400))) < 1.5, "C = 1 is stable"
+assert np.max(np.abs(leapfrog(g, 1.05, 400))) > 1e3, "C = 1.05 violates CFL and blows up"
+solution:
+import numpy as np
+
+def leapfrog(g, C, steps):
+    u_old = np.array(g, dtype=float); u = u_old.copy()
+    u[1:-1] = g[1:-1] + C**2 / 2 * (g[2:] - 2 * g[1:-1] + g[:-2])
+    for _ in range(steps - 1):
+        u_new = np.zeros_like(u)
+        u_new[1:-1] = 2 * u[1:-1] - u_old[1:-1] + C**2 * (u[2:] - 2 * u[1:-1] + u[:-2])
+        u_old, u = u, u_new
+    return u
+
+def max_stable_dt(c, dx):
+    return dx / c
+
+x = np.linspace(0, 1, 201)
+g = np.exp(-200 * (x - 0.5)**2); g[0] = g[-1] = 0
+print("max dt for c = 2, dx = 0.005:", max_stable_dt(2.0, 0.005))
+for C in (1.0, 1.05):
+    print(C, np.max(np.abs(leapfrog(g, C, 400))))
+@end
+
+T: Look back at what you used in this last unit: finite differences, ODE solvers, sparse linear solvers, stability regions, condition numbers. That is the whole course in one PDE. The two questions from Unit 2 never left us: how wrong is the answer, and how do we turn a hard problem into a sequence of easy ones?
+
+:: notebook 11

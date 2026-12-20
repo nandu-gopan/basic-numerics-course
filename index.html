@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basic Numerics course</title>
+<meta name="claude:search" content="A course website for basic numerical methods, taught as 14 conversations between a teacher and a student. Each of the 87 topics, from floating point and root finding to ODEs and PDEs, has an exercise you can run in the browser in Python, with checks and solutions. Includes a topic index, notebook slots with a Jupyter notebook importer, and interactive labs. Black and white with a red accent, like an interactive textbook.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="style.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<nav id="top">
+  <div class="wrap">
+    <a class="brand" href="#home">Basic Numerics</a>
+    <div class="links scroll">
+      <a href="#home" data-r="home">Course</a>
+      <a href="#topics" data-r="topics">Topics</a>
+      <a href="#notebooks" data-r="notebooks">Notebooks</a>
+      <a href="#labs" data-r="labs">Labs</a>
+    </div>
+  </div>
+</nav>
+<main id="view">
+  <section class="band"><div class="wrap"><h1>Basic Numerics</h1><p>A course in conversation: 14 dialogues between a teacher and a student, 87 topics, and an exercise for each one. Loading…</p></div></section>
+</main>
+<footer class="band">
+  <div class="wrap">
+    <p>Based on the lecture notes “Basic Numerical Methods” (CMS-COR-NUM). Topic numbers match the sections of the notes. Exercise progress and imported notebooks are saved in this browser only.</p>
+  </div>
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="course.js"></script>
+<script src="parse.js"></script>
+<script src="python.js"></script>
+<script src="notebook.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

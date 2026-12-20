@@ -1,0 +1,205 @@
+title: Why did my simulation explode?
+intro: A method can be consistent, of high order, and still produce numbers that grow to infinity. This unit explains why with one test equation, maps where each method is safe, and shows when implicit methods become unavoidable.
+
+S: I solved a decaying problem, $\dot x = -50\,(x - \cos t)$, with explicit Euler and $h = 0.05$. The values grew to $10^{300}$! The true solution stays between $-1$ and $1$.
+
+T: Strip the problem down to its core, the **test equation**
+$$\dot x = \lambda x, \qquad \lambda \in \mathbb{C},\ \operatorname{Re}\lambda < 0,$$
+whose exact solution decays. Apply a one-step method and you always get $x_{k+1} = R(z)\, x_k$ with $z = h\lambda$. The **amplification factor** $R(z)$ decides everything: the numerical solution decays only if $|R(z)| \le 1$. The set of $z$ where this holds is the method’s **stability region**. For explicit Euler, $x_{k+1} = x_k + h\lambda x_k$, so $R(z) = 1 + z$. Your problem has $\lambda = -50$, so $z = -2.5$ and $|R| = 1.5$: each step multiplies the error by $1.5$. [10.7]
+
+S: But my equation is not $\dot x = \lambda x$.
+
+T: Near any solution, a smooth ODE behaves like its linearization, and $\lambda$ plays the role of the eigenvalues of the Jacobian $\partial f/\partial x$. So the test equation tells you which step sizes are safe for your real problem.
+
+@ex 10.7 code
+title: Amplification factors
+prompt:
+Write the amplification factors `R_euler(z)`, `R_heun(z)` and `R_trap(z)` (implicit trapezoidal) as functions of $z = h\lambda$ that also work for complex `z`. Then predict and verify: explicit Euler on $\dot x = -50x$ with $h = 0.05$ and $h = 0.03$, 40 steps from $x_0 = 1$.
+starter:
+import numpy as np
+
+def R_euler(z):
+    ...
+
+def R_heun(z):
+    ...
+
+def R_trap(z):
+    ...
+
+for h in (0.05, 0.03):
+    z = -50 * h
+    x = 1.0
+    for _ in range(40):
+        x = x + h * (-50 * x)
+    print(h, "|R| =", abs(R_euler(z)), " x after 40 steps:", x, " R^40 =", R_euler(z)**40)
+check:
+import numpy as np
+assert R_euler(-2.5) == -1.5, "explicit Euler: R(z) = 1 + z"
+assert abs(R_heun(-1.0) - 0.5) < 1e-15, "Heun: R(z) = 1 + z + z^2/2"
+assert abs(R_trap(-2.0) - 0.0) < 1e-15 and abs(R_trap(-6.0) + 0.5) < 1e-15, "trapezoidal: R(z) = (1 + z/2) / (1 - z/2)"
+assert abs(abs(R_trap(3j)) - 1) < 1e-14, "for the trapezoidal method |R| = 1 on the imaginary axis"
+solution:
+import numpy as np
+
+def R_euler(z):
+    return 1 + z
+
+def R_heun(z):
+    return 1 + z + z**2 / 2
+
+def R_trap(z):
+    return (1 + z / 2) / (1 - z / 2)
+
+for h in (0.05, 0.03):
+    z = -50 * h
+    x = 1.0
+    for _ in range(40):
+        x = x + h * (-50 * x)
+    print(h, "|R| =", abs(R_euler(z)), " x after 40 steps:", x, " R^40 =", R_euler(z)**40)
+@end
+
+T: Now map the regions. For **real** $\lambda < 0$: explicit Euler needs $|1 + z| \le 1$, so $-2 \le h\lambda \le 0$, that is $h \le 2/|\lambda|$. Heun’s $|1 + z + z^2/2| \le 1$ gives the same interval $[-2, 0]$, despite its higher order. For **complex** $\lambda$ (oscillating solutions) Euler’s region is the disk of radius 1 around $-1$; it touches the imaginary axis only at 0, so for a pure oscillation, $\lambda = i\omega$, Euler *always* grows. Heun’s region is a bit larger but also misses the imaginary axis. The **implicit trapezoidal method** has $|R(z)| \le 1$ for the entire left half-plane: it is **A-stable**, stable for every step size whenever the true solution decays. [10.7.1–10.7.5]
+
+@ex 10.7.1–10.7.5 code
+title: Draw the stability regions
+prompt:
+1. Write `real_interval(R)` that scans $z \in [-10, 0]$ on a fine grid and returns the most negative $z$ such that $|R(z)| \le 1$ for all $z$ between it and 0.
+2. Plot the regions $|R(z)| \le 1$ of Euler, Heun and trapezoidal in the complex plane with `plt.contour` at level 1.
+starter:
+import numpy as np
+import matplotlib.pyplot as plt
+
+R_euler = lambda z: 1 + z
+R_heun = lambda z: 1 + z + z**2 / 2
+R_trap = lambda z: (1 + z / 2) / (1 - z / 2)
+
+def real_interval(R):
+    zs = np.linspace(0, -10, 100001)
+    ...
+
+for name, R in (("Euler", R_euler), ("Heun", R_heun), ("trapezoidal", R_trap)):
+    print(name, real_interval(R))
+
+x, y = np.meshgrid(np.linspace(-4, 2, 400), np.linspace(-3, 3, 400))
+Z = x + 1j * y
+for R, col in ((R_euler, "C0"), (R_heun, "C1"), (R_trap, "C2")):
+    plt.contour(x, y, np.abs(R(Z)), levels=[1], colors=col)
+plt.axhline(0, color="k", lw=.5); plt.axvline(0, color="k", lw=.5)
+plt.gca().set_aspect("equal"); plt.title("|R(z)| = 1: Euler (blue), Heun (orange), trapezoidal (green)"); plt.show()
+check:
+import numpy as np
+assert abs(real_interval(R_euler) + 2) < 1e-3, "Euler is stable on [-2, 0]"
+assert abs(real_interval(R_heun) + 2) < 1e-3, "Heun is also stable on [-2, 0]"
+assert real_interval(R_trap) <= -10 + 1e-9, "the trapezoidal method is stable on the whole scanned interval"
+assert real_interval(lambda z: 1 + z + z**2 / 2 + z**3 / 6 + z**4 / 24) < -2.7, "RK4 reaches about -2.785"
+solution:
+import numpy as np
+import matplotlib.pyplot as plt
+
+R_euler = lambda z: 1 + z
+R_heun = lambda z: 1 + z + z**2 / 2
+R_trap = lambda z: (1 + z / 2) / (1 - z / 2)
+
+def real_interval(R):
+    zs = np.linspace(0, -10, 100001)
+    bad = np.abs(R(zs)) > 1 + 1e-12
+    if not bad.any():
+        return zs[-1]
+    return zs[np.argmax(bad) - 1]
+
+for name, R in (("Euler", R_euler), ("Heun", R_heun), ("trapezoidal", R_trap)):
+    print(name, real_interval(R))
+
+x, y = np.meshgrid(np.linspace(-4, 2, 400), np.linspace(-3, 3, 400))
+Z = x + 1j * y
+for R, col in ((R_euler, "C0"), (R_heun, "C1"), (R_trap, "C2")):
+    plt.contour(x, y, np.abs(R(Z)), levels=[1], colors=col)
+plt.axhline(0, color="k", lw=.5); plt.axvline(0, color="k", lw=.5)
+plt.gca().set_aspect("equal"); plt.title("|R(z)| = 1: Euler (blue), Heun (orange), trapezoidal (green)"); plt.show()
+@end
+
+:: lab odes
+
+S: So when must I use an implicit method?
+
+T: When the problem is **stiff**: it contains time scales that are far apart. Take a system whose Jacobian has eigenvalues $-1$ and $-1000$. The fast component dies within a few thousandths of a second and afterwards is invisible in the solution. But an explicit method must still keep $h \le 2/1000$ for stability, during the whole simulation, even though accuracy alone would allow $h = 0.1$. The ratio of the largest to the smallest $|\operatorname{Re}\lambda|$, the **stiffness ratio**, measures the waste. An A-stable implicit method has no such limit: it takes the step that accuracy requires. [10.8]
+
+@ex 10.8 code
+title: A stiff system
+prompt:
+For $\dot x = A x$ with $A = \begin{pmatrix} -1 & 1 \\ 0 & -1000 \end{pmatrix}$, write `stiffness_ratio(A)` and `implicit_euler_linear(A, x0, h, n)` (each step solves $(I - hA)\,x_{k+1} = x_k$). Integrate to $t = 1$ from $x_0 = (1, 1)$ with explicit Euler and with implicit Euler, both with $h = 0.01$ (100 steps), and compare with the exact solution, $x_2(t) = e^{-1000t}$ and $x_1(t) \approx e^{-t}(1 + 1/999) - e^{-1000t}/999$.
+starter:
+import numpy as np
+
+def stiffness_ratio(A):
+    ...
+
+def implicit_euler_linear(A, x0, h, n):
+    x = np.array(x0, dtype=float)
+    M = np.eye(len(x)) - h * A
+    for _ in range(n):
+        ...
+    return x
+
+A = np.array([[-1.0, 1.0], [0.0, -1000.0]])
+x0 = np.array([1.0, 1.0])
+xe = x0.copy()
+for _ in range(100):
+    xe = xe + 0.01 * (A @ xe)
+xi = implicit_euler_linear(A, x0, 0.01, 100)
+exact = np.array([np.exp(-1) * (1 + 1 / 999) - np.exp(-1000) / 999, np.exp(-1000)])
+print("stiffness ratio:", stiffness_ratio(A))
+print("explicit:", xe, "\nimplicit:", xi, "\nexact:   ", exact)
+check:
+import numpy as np
+A = np.array([[-1.0, 1.0], [0.0, -1000.0]])
+assert abs(stiffness_ratio(A) - 1000) < 1e-9, "the eigenvalues are -1 and -1000"
+xi = implicit_euler_linear(A, [1.0, 1.0], 0.01, 100)
+exact = np.array([np.exp(-1) * (1 + 1 / 999), 0.0])
+assert np.all(np.isfinite(xi)) and abs(xi[0] - exact[0]) < 0.01 and abs(xi[1]) < 1e-10, "implicit Euler with h = 0.01 should be stable and accurate to about h"
+solution:
+import numpy as np
+
+def stiffness_ratio(A):
+    re = np.abs(np.linalg.eigvals(A).real)
+    return re.max() / re.min()
+
+def implicit_euler_linear(A, x0, h, n):
+    x = np.array(x0, dtype=float)
+    M = np.eye(len(x)) - h * A
+    for _ in range(n):
+        x = np.linalg.solve(M, x)
+    return x
+
+A = np.array([[-1.0, 1.0], [0.0, -1000.0]])
+x0 = np.array([1.0, 1.0])
+xe = x0.copy()
+for _ in range(100):
+    xe = xe + 0.01 * (A @ xe)
+xi = implicit_euler_linear(A, x0, 0.01, 100)
+exact = np.array([np.exp(-1) * (1 + 1 / 999) - np.exp(-1000) / 999, np.exp(-1000)])
+print("stiffness ratio:", stiffness_ratio(A))
+print("explicit:", xe, "\nimplicit:", xi, "\nexact:   ", exact)
+@end
+
+T: Here is the big picture behind this unit and the last. **Consistency** says each step makes a small error. **Stability** says errors made in early steps are not amplified without bound. The **Lax equivalence theorem** (stated by Lax and Richtmyer for linear problems) says that for a consistent method, stability is exactly what is needed for convergence:
+$$\text{consistency} + \text{stability} \iff \text{convergence}.$$
+In practice: when your solution does not converge as $h \to 0$, and the method is consistent, look for an instability. [10.9]
+
+@ex 10.9 quiz
+title: The Lax equivalence theorem
+question:
+A student invents a scheme, checks by Taylor expansion that its local error is $O(h^3)$, but the numerical solution grows without bound as $h \to 0$ for a well-posed linear problem. What does the Lax equivalence theorem say?
+options:
+- The Taylor expansion must be wrong, since consistent methods always converge
+* The scheme is consistent but unstable, and that is why it does not converge
+- The problem must be stiff; any consistent scheme would fail on it
+- Nothing, since the theorem applies only to implicit methods
+explain:
+For a consistent scheme applied to a well-posed linear problem, convergence holds if and only if the scheme is stable. The student showed consistency, and convergence fails, so the scheme must be unstable. A classical example is a multistep method whose characteristic polynomial has a root outside the unit circle.
+@end
+
+T: Stability will be the central issue again in the last unit, where space and time are discretized together.
+
+:: notebook 10

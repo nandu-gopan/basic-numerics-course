@@ -1,0 +1,326 @@
+title: Solving by going downhill
+intro: For symmetric positive definite matrices, solving a linear system is the same as finding the bottom of a bowl. Walking downhill gives gradient descent; walking cleverly gives conjugate gradients, the method behind most large simulations.
+
+T: Suppose $A$ is **symmetric positive definite** (SPD): $A = A^\top$ and $x^\top A x > 0$ for all $x \ne 0$. Look at the quadratic function
+$$\phi(x) = \tfrac12 x^\top A x - b^\top x .$$
+Its gradient is $\nabla \phi(x) = A x - b$ and its Hessian is $A$, which is positive definite. So $\phi$ is a bowl with exactly one lowest point, and there the gradient vanishes: $A x = b$. **Solving the system and minimizing $\phi$ are the same problem.** [2.3]
+
+S: And the negative gradient $r = b - A x$ is just the residual.
+
+T: Exactly. The residual points downhill.
+
+@ex 2.3 code
+title: The quadratic bowl
+prompt:
+Write `phi(A, b, x)` and `grad(A, b, x)`. For the SPD matrix below, check that the gradient vanishes at `np.linalg.solve(A, b)` and that $\phi$ is larger at a few random points than at the solution.
+starter:
+import numpy as np
+
+def phi(A, b, x):
+    ...
+
+def grad(A, b, x):
+    ...
+
+A = np.array([[3., 1], [1, 2]])
+b = np.array([1., -1])
+xs = np.linalg.solve(A, b)
+print(grad(A, b, xs), phi(A, b, xs))
+rng = np.random.default_rng(0)
+print(all(phi(A, b, xs + rng.standard_normal(2)) > phi(A, b, xs) for _ in range(100)))
+check:
+import numpy as np
+A = np.array([[3., 1], [1, 2]]); b = np.array([1., -1]); xs = np.linalg.solve(A, b)
+assert np.allclose(grad(A, b, xs), 0), "the gradient Ax - b vanishes at the solution"
+assert abs(phi(A, b, np.array([1., 0])) - 0.5) < 1e-12, "phi(1, 0) = 0.5 * 3 - 1 = 0.5"
+assert abs(phi(A, b, xs) + 0.5 * b @ xs) < 1e-12, "at the minimum, phi = -b.x / 2"
+assert np.allclose(grad(A, b, np.zeros(2)), -b), "grad(0) = -b"
+solution:
+import numpy as np
+
+def phi(A, b, x):
+    return 0.5 * x @ A @ x - b @ x
+
+def grad(A, b, x):
+    return A @ x - b
+
+A = np.array([[3., 1], [1, 2]])
+b = np.array([1., -1])
+xs = np.linalg.solve(A, b)
+print(grad(A, b, xs), phi(A, b, xs))
+rng = np.random.default_rng(0)
+print(all(phi(A, b, xs + rng.standard_normal(2)) > phi(A, b, xs) for _ in range(100)))
+@end
+
+S: So I just walk downhill until I reach the bottom?
+
+T: Yes, but look at the shape of the bowl first. The level sets $\phi(x) = \text{const}$ are **ellipses** (ellipsoids in higher dimensions). Their axes point along the eigenvectors of $A$, and the axis lengths scale like $1/\sqrt{\lambda_i}$. The ratio of longest to shortest axis is $\sqrt{\kappa(A)}$. If $\kappa$ is large, the bowl is a long, narrow valley. [2.3.1]
+
+T: The steepest direction is perpendicular to the level set, and in a narrow valley that points mostly across the valley, not along it. So you cross to the other side, turn, cross back: a **zig-zag**. With an exact line search, each new direction is exactly orthogonal to the previous one.
+
+@ex 2.3.1 quiz
+title: The shape of the valley
+question:
+For an SPD matrix with eigenvalues $\lambda_{\min} = 1$ and $\lambda_{\max} = 100$, what do the level sets of $\phi$ look like, and how does steepest descent behave?
+options:
+- Circles; steepest descent reaches the minimum in one step from anywhere
+* Ellipses with axis ratio 10; steepest descent zig-zags, consecutive directions are orthogonal
+- Ellipses with axis ratio 100; steepest descent moves straight along the long axis
+- Hyperbolas, since one eigenvalue is much larger; steepest descent diverges
+explain:
+Level sets of a quadratic with SPD Hessian are ellipses with semi-axes proportional to $1/\sqrt{\lambda_i}$, so the ratio is $\sqrt{\lambda_{\max}/\lambda_{\min}} = \sqrt{\kappa} = 10$. With exact line search the new gradient is orthogonal to the old search direction, which produces the zig-zag. The method converges, just slowly: the error in the $A$-norm shrinks by at most $(\kappa - 1)/(\kappa + 1)$ per step.
+@end
+
+S: How far should each step go?
+
+T: Along the direction $r_k = b - A x_k$, choose the step $\alpha$ that minimizes $\phi(x_k + \alpha r_k)$. That is a one-dimensional parabola, and its minimum is at
+$$\alpha_k = \frac{r_k^\top r_k}{r_k^\top A r_k}, \qquad x_{k+1} = x_k + \alpha_k r_k .$$
+This is **steepest descent with exact line search**. One matrix-vector product per step, since you can update $r_{k+1} = r_k - \alpha_k A r_k$. [2.3.2]
+
+@ex 2.3.2 code
+title: Steepest descent
+prompt:
+Write `steepest_descent(A, b, tol, maxit)` that starts from $x_0 = 0$ and returns `(x, k)`, stopping when $\|r_k\| \le \text{tol}\,\|b\|$. Run it on diagonal SPD matrices with condition numbers 10, 100 and 1000 and watch the iteration count grow roughly in proportion to $\kappa$.
+starter:
+import numpy as np
+
+def steepest_descent(A, b, tol=1e-8, maxit=100000):
+    x = np.zeros(len(b))
+    r = b - A @ x
+    for k in range(maxit):
+        if np.linalg.norm(r) <= tol * np.linalg.norm(b):
+            return x, k
+        Ar = A @ r
+        alpha = ...
+        x = ...
+        r = ...
+    return x, maxit
+
+def test_matrix(n, kappa):
+    return np.diag(np.linspace(1, kappa, n))
+
+b = np.ones(20)
+for kappa in (10, 100, 1000):
+    x, k = steepest_descent(test_matrix(20, kappa), b)
+    print(kappa, k)
+check:
+import numpy as np
+b = np.ones(20)
+A = np.diag(np.linspace(1, 100, 20))
+x, k = steepest_descent(A, b)
+assert np.allclose(A @ x, b, atol=1e-6), "steepest descent should converge to the solution"
+k10 = steepest_descent(np.diag(np.linspace(1, 10, 20)), b)[1]
+k1000 = steepest_descent(np.diag(np.linspace(1, 1000, 20)), b)[1]
+assert k1000 > 20 * k10, f"the iteration count should grow with kappa: {k10} vs {k1000}"
+solution:
+import numpy as np
+
+def steepest_descent(A, b, tol=1e-8, maxit=100000):
+    x = np.zeros(len(b))
+    r = b - A @ x
+    for k in range(maxit):
+        if np.linalg.norm(r) <= tol * np.linalg.norm(b):
+            return x, k
+        Ar = A @ r
+        alpha = (r @ r) / (r @ Ar)
+        x = x + alpha * r
+        r = r - alpha * Ar
+    return x, maxit
+
+def test_matrix(n, kappa):
+    return np.diag(np.linspace(1, kappa, n))
+
+b = np.ones(20)
+for kappa in (10, 100, 1000):
+    x, k = steepest_descent(test_matrix(20, kappa), b)
+    print(kappa, k)
+@end
+
+S: The zig-zag wastes steps because later steps undo the progress of earlier ones. Can I choose directions that never do that?
+
+T: Yes. Call two directions **$A$-conjugate** if $p_i^\top A p_j = 0$. If you minimize $\phi$ along $p_0$, then along a $p_1$ that is $A$-conjugate to $p_0$, the second step does not spoil the first. After $n$ mutually conjugate directions you have minimized over the whole space, so you are at the exact solution in **at most $n$ steps**. The **conjugate gradient method** builds each new direction from the current residual, made conjugate to the previous direction with one scalar:
+$$\alpha_k = \frac{r_k^\top r_k}{p_k^\top A p_k},\quad x_{k+1} = x_k + \alpha_k p_k,\quad r_{k+1} = r_k - \alpha_k A p_k,$$
+$$\beta_k = \frac{r_{k+1}^\top r_{k+1}}{r_k^\top r_k},\quad p_{k+1} = r_{k+1} + \beta_k p_k .$$
+Remarkably, conjugacy to the single previous direction implies conjugacy to all earlier ones. [2.4]
+
+S: And in floating point?
+
+T: Rounding destroys exact conjugacy, so “at most $n$ steps” is not literal. In practice CG is used as an iterative method, and its error drops like $\left(\tfrac{\sqrt\kappa - 1}{\sqrt\kappa + 1}\right)^k$. Compared with steepest descent, $\kappa$ is replaced by $\sqrt\kappa$.
+
+@ex 2.4 code
+title: Conjugate gradients
+prompt:
+Write `cg(A, b, tol, maxit)` (start at 0, same stopping rule as steepest descent) returning `(x, k)`. Compare with steepest descent on the $\kappa = 1000$ test matrix, and check that for a $10 \times 10$ SPD matrix with distinct eigenvalues CG converges in about 10 steps.
+starter:
+import numpy as np
+
+def cg(A, b, tol=1e-8, maxit=10000):
+    x = np.zeros(len(b))
+    r = b.copy()
+    p = r.copy()
+    rr = r @ r
+    for k in range(maxit):
+        if np.sqrt(rr) <= tol * np.linalg.norm(b):
+            return x, k
+        Ap = A @ p
+        ...
+    return x, maxit
+
+A = np.diag(np.linspace(1, 1000, 20))
+b = np.ones(20)
+print("CG:", cg(A, b)[1])
+rng = np.random.default_rng(3)
+Q, _ = np.linalg.qr(rng.standard_normal((10, 10)))
+B = Q @ np.diag(np.arange(1.0, 11.0)) @ Q.T
+print("10x10:", cg(B, np.ones(10))[1])
+check:
+import numpy as np
+A = np.diag(np.linspace(1, 1000, 20)); b = np.ones(20)
+x, k = cg(A, b)
+assert np.allclose(A @ x, b, atol=1e-6), "CG should converge to the solution"
+assert k <= 25, f"CG should need about 20 steps here, not {k}"
+rng = np.random.default_rng(3)
+Q, _ = np.linalg.qr(rng.standard_normal((10, 10)))
+B = Q @ np.diag(np.arange(1.0, 11.0)) @ Q.T
+assert cg(B, np.ones(10))[1] <= 11, "in exact arithmetic CG finishes in n = 10 steps"
+solution:
+import numpy as np
+
+def cg(A, b, tol=1e-8, maxit=10000):
+    x = np.zeros(len(b))
+    r = b.copy()
+    p = r.copy()
+    rr = r @ r
+    for k in range(maxit):
+        if np.sqrt(rr) <= tol * np.linalg.norm(b):
+            return x, k
+        Ap = A @ p
+        alpha = rr / (p @ Ap)
+        x = x + alpha * p
+        r = r - alpha * Ap
+        rr_new = r @ r
+        p = r + (rr_new / rr) * p
+        rr = rr_new
+    return x, maxit
+
+A = np.diag(np.linspace(1, 1000, 20))
+b = np.ones(20)
+print("CG:", cg(A, b)[1])
+rng = np.random.default_rng(3)
+Q, _ = np.linalg.qr(rng.standard_normal((10, 10)))
+B = Q @ np.diag(np.arange(1.0, 11.0)) @ Q.T
+print("10x10:", cg(B, np.ones(10))[1])
+@end
+
+S: CG is still slow on my matrix from a fine PDE grid.
+
+T: Because the bowl is still stretched: $\kappa$ grows like $1/h^2$ as the grid gets finer. So reshape the bowl first. Pick a matrix $M \approx A$ that is SPD and cheap to solve with, and apply CG to the equivalent system with $M^{-1} A$, whose condition number is much smaller. This is **pre-conditioning**. In the algorithm it costs one solve $z = M^{-1} r$ per step. [2.5]
+
+T: The simplest choice is the diagonal of $A$ (Jacobi preconditioning), which fixes bad scaling. A stronger one is **incomplete Cholesky**: compute the Cholesky factorization $A = L L^\top$, but keep only entries where $A$ itself is non-zero. $M = \tilde L \tilde L^\top$ is close to $A$, stays sparse, and solving with it is two triangular solves.
+
+@ex 2.5 code
+title: Preconditioned CG
+prompt:
+Write `pcg(A, b, Msolve, tol, maxit)` where `Msolve(r)` returns $M^{-1} r$. In CG, replace the residual by $z = M^{-1} r$ in the direction update: $\alpha = r^\top z / p^\top A p$, $\beta = r_{k+1}^\top z_{k+1} / r_k^\top z_k$, $p = z + \beta p$. Compare no preconditioner, Jacobi, and incomplete Cholesky (`ichol0` is provided) on a 2D Poisson matrix with badly scaled rows.
+starter:
+import numpy as np
+
+def ichol0(A):
+    """Incomplete Cholesky: Cholesky restricted to the sparsity pattern of A (dense storage)."""
+    n = len(A); L = np.tril(A).astype(float); pattern = L != 0
+    for k in range(n):
+        L[k, k] = np.sqrt(L[k, k])
+        L[k + 1:, k] = np.where(pattern[k + 1:, k], L[k + 1:, k] / L[k, k], 0)
+        for j in range(k + 1, n):
+            if L[j, k] != 0:
+                L[j:, j] -= np.where(pattern[j:, j], L[j:, k] * L[j, k], 0)
+    return L
+
+def pcg(A, b, Msolve, tol=1e-8, maxit=5000):
+    x = np.zeros(len(b))
+    r = b.copy()
+    z = Msolve(r)
+    p = z.copy()
+    rz = r @ z
+    for k in range(maxit):
+        if np.linalg.norm(r) <= tol * np.linalg.norm(b):
+            return x, k
+        Ap = A @ p
+        ...
+    return x, maxit
+
+m = 12                                    # 2D Poisson on an m x m grid, n = 144
+T = 2 * np.eye(m) - np.eye(m, k=1) - np.eye(m, k=-1)
+A = np.kron(np.eye(m), T) + np.kron(T, np.eye(m))
+S = np.diag(np.linspace(1, 30, m * m))    # bad scaling
+A = S @ A @ S
+b = np.ones(m * m)
+L = ichol0(A)
+d = np.diag(A)
+print("none  :", pcg(A, b, lambda r: r)[1])
+print("Jacobi:", pcg(A, b, lambda r: r / d)[1])
+print("IC(0) :", pcg(A, b, lambda r: np.linalg.solve(L.T, np.linalg.solve(L, r)))[1])
+check:
+import numpy as np
+m = 12
+T = 2 * np.eye(m) - np.eye(m, k=1) - np.eye(m, k=-1)
+A = np.kron(np.eye(m), T) + np.kron(T, np.eye(m))
+S = np.diag(np.linspace(1, 30, m * m)); A = S @ A @ S; b = np.ones(m * m)
+x0, k0 = pcg(A, b, lambda r: r)
+d = np.diag(A)
+x1, k1 = pcg(A, b, lambda r: r / d)
+L = ichol0(A)
+x2, k2 = pcg(A, b, lambda r: np.linalg.solve(L.T, np.linalg.solve(L, r)))
+for x in (x0, x1, x2):
+    assert np.linalg.norm(A @ x - b) <= 1e-7 * np.linalg.norm(b), "every variant must reach the tolerance"
+assert k1 < k0 / 2, f"Jacobi preconditioning should help a lot on this badly scaled matrix ({k0} vs {k1})"
+assert k2 < k1, f"incomplete Cholesky should beat Jacobi ({k1} vs {k2})"
+solution:
+import numpy as np
+
+def ichol0(A):
+    """Incomplete Cholesky: Cholesky restricted to the sparsity pattern of A (dense storage)."""
+    n = len(A); L = np.tril(A).astype(float); pattern = L != 0
+    for k in range(n):
+        L[k, k] = np.sqrt(L[k, k])
+        L[k + 1:, k] = np.where(pattern[k + 1:, k], L[k + 1:, k] / L[k, k], 0)
+        for j in range(k + 1, n):
+            if L[j, k] != 0:
+                L[j:, j] -= np.where(pattern[j:, j], L[j:, k] * L[j, k], 0)
+    return L
+
+def pcg(A, b, Msolve, tol=1e-8, maxit=5000):
+    x = np.zeros(len(b))
+    r = b.copy()
+    z = Msolve(r)
+    p = z.copy()
+    rz = r @ z
+    for k in range(maxit):
+        if np.linalg.norm(r) <= tol * np.linalg.norm(b):
+            return x, k
+        Ap = A @ p
+        alpha = rz / (p @ Ap)
+        x = x + alpha * p
+        r = r - alpha * Ap
+        z = Msolve(r)
+        rz_new = r @ z
+        p = z + (rz_new / rz) * p
+        rz = rz_new
+    return x, maxit
+
+m = 12
+T = 2 * np.eye(m) - np.eye(m, k=1) - np.eye(m, k=-1)
+A = np.kron(np.eye(m), T) + np.kron(T, np.eye(m))
+S = np.diag(np.linspace(1, 30, m * m))
+A = S @ A @ S
+b = np.ones(m * m)
+L = ichol0(A)
+d = np.diag(A)
+print("none  :", pcg(A, b, lambda r: r)[1])
+print("Jacobi:", pcg(A, b, lambda r: r / d)[1])
+print("IC(0) :", pcg(A, b, lambda r: np.linalg.solve(L.T, np.linalg.solve(L, r)))[1])
+@end
+
+T: CG with a good preconditioner is what large simulation codes run all day. Keep $\kappa$ in mind: it decided the speed of every method in this unit.
+
+:: notebook 4

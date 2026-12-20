@@ -1,0 +1,142 @@
+title: Many nonlinear equations
+intro: Newton’s method carries over to systems almost word for word: the derivative becomes a matrix and the division becomes a linear solve. The cost of that matrix leads to quasi-Newton and Broyden’s method.
+
+S: Can Newton work for several equations at once? I have $x^2 + y^2 = 4$ and $e^x + y = 1$.
+
+T: Yes. Write the system as $F(x) = 0$ with $F : \mathbb{R}^n \to \mathbb{R}^n$. Near the current guess, replace $F$ by its linearization
+$$F(x_k + \Delta x) \approx F(x_k) + J(x_k)\,\Delta x, \qquad J_{ij} = \frac{\partial F_i}{\partial x_j},$$
+the **Jacobian** matrix. Setting this to zero gives the **Newton step for systems**:
+$$J(x_k)\,\Delta x_k = -F(x_k), \qquad x_{k+1} = x_k + \Delta x_k .$$
+Every step is a linear solve from Unit 4. Never form $J^{-1}$. [5.1]
+
+S: Does it still converge quadratically?
+
+T: Near a root where $J(x^*)$ is invertible, yes. The proof is the fixed-point argument again, now with the **Banach fixed-point theorem** in a normed space: Newton is $x \mapsto x - J(x)^{-1} F(x)$, and its derivative vanishes at $x^*$, so it is a contraction in a neighbourhood. As in 1D, the start must be close enough.
+
+@ex 5.1 code
+title: Newton for a 2 by 2 system
+prompt:
+Write `newton_system(F, J, x0, tol, maxit)` returning `(x, k)` and stopping when $\|\Delta x\| < \text{tol}$. Solve $x^2 + y^2 = 4$, $e^x + y = 1$ from $(1, -1)$ and print $\|F\|$ after every step to watch quadratic convergence.
+starter:
+import numpy as np
+
+def newton_system(F, J, x0, tol=1e-12, maxit=50):
+    x = np.array(x0, dtype=float)
+    for k in range(1, maxit + 1):
+        dx = ...
+        x = x + dx
+        print(k, np.linalg.norm(F(x)))
+        if np.linalg.norm(dx) < tol:
+            return x, k
+    return x, maxit
+
+F = lambda v: np.array([v[0]**2 + v[1]**2 - 4, np.exp(v[0]) + v[1] - 1])
+J = lambda v: np.array([[2 * v[0], 2 * v[1]], [np.exp(v[0]), 1.0]])
+print(newton_system(F, J, [1.0, -1.0]))
+check:
+import numpy as np
+F = lambda v: np.array([v[0]**2 + v[1]**2 - 4, np.exp(v[0]) + v[1] - 1])
+J = lambda v: np.array([[2 * v[0], 2 * v[1]], [np.exp(v[0]), 1.0]])
+x, k = newton_system(F, J, [1.0, -1.0])
+assert np.linalg.norm(F(x)) < 1e-12, "F(x) should vanish at the result"
+assert abs(x[0] - 1.0041687384746) < 1e-9 and k <= 8, "from (1, -1) Newton converges to (1.00417, -1.72963) in a few steps"
+solution:
+import numpy as np
+
+def newton_system(F, J, x0, tol=1e-12, maxit=50):
+    x = np.array(x0, dtype=float)
+    for k in range(1, maxit + 1):
+        dx = np.linalg.solve(J(x), -F(x))
+        x = x + dx
+        print(k, np.linalg.norm(F(x)))
+        if np.linalg.norm(dx) < tol:
+            return x, k
+    return x, maxit
+
+F = lambda v: np.array([v[0]**2 + v[1]**2 - 4, np.exp(v[0]) + v[1] - 1])
+J = lambda v: np.array([[2 * v[0], 2 * v[1]], [np.exp(v[0]), 1.0]])
+print(newton_system(F, J, [1.0, -1.0]))
+@end
+
+S: For my real problem $n = 10\,000$. Building the Jacobian every step is expensive.
+
+T: Count it. The Jacobian has $n^2$ entries, which by finite differences costs $n$ extra evaluations of $F$, and factoring it costs $O(n^3)$. Often that dominates everything. **Quasi-Newton** methods replace $J(x_k)$ by something cheaper: a finite-difference approximation, or the Jacobian of an earlier step that is kept fixed (so its LU factors are reused for many steps), or an approximation that is updated cheaply. You trade quadratic convergence for something slower per step, linear or superlinear, but each step becomes much cheaper. [5.1.1]
+
+@ex 5.1.1 quiz
+title: Why quasi-Newton?
+question:
+You freeze the Jacobian at the starting point, $J_0 = J(x_0)$, factor it once, and use it for all steps: $J_0 \Delta x_k = -F(x_k)$. What do you gain and what do you lose?
+options:
+- Nothing is lost: the iteration is still quadratically convergent
+* Each step needs only two triangular solves instead of a new Jacobian and LU, but convergence drops to linear
+- Each step becomes more expensive, but convergence becomes cubic
+- The method no longer converges to a root of $F$, only to a nearby point
+explain:
+The fixed point is still a root of $F$ (if $x_k$ stops moving then $F(x_k) = 0$), so the answer is correct. But the iteration map $x - J_0^{-1} F(x)$ no longer has derivative zero at $x^*$; its derivative is $I - J_0^{-1} J(x^*)$, which is small but non-zero, so convergence is linear with that rate. Each step, however, reuses the stored LU factors at $O(n^2)$ cost.
+@end
+
+S: Is there a way to update the Jacobian cheaply, the way secant replaced the derivative in 1D?
+
+T: That is exactly **Broyden’s method**. After a step $s_k = x_{k+1} - x_k$ with change $y_k = F(x_{k+1}) - F(x_k)$, we ask the new approximation to satisfy the **secant condition** $B_{k+1} s_k = y_k$, and to change $B_k$ as little as possible. The answer is a **rank-1 update**:
+$$B_{k+1} = B_k + \frac{(y_k - B_k s_k)\, s_k^\top}{s_k^\top s_k}.$$
+Only values of $F$ are needed, no derivatives at all after the start, and convergence is superlinear. [5.2]
+
+@ex 5.2 code
+title: Broyden’s method
+prompt:
+Write `broyden(F, x0, B0, tol, maxit)` returning `(x, k)`. Each step solves $B_k s_k = -F(x_k)$, then applies the rank-1 update. Solve the same system as in exercise 5.1, starting with $B_0 = J(x_0)$, and count iterations against Newton.
+starter:
+import numpy as np
+
+def broyden(F, x0, B0, tol=1e-12, maxit=100):
+    x = np.array(x0, dtype=float)
+    B = np.array(B0, dtype=float)
+    Fx = F(x)
+    for k in range(1, maxit + 1):
+        s = np.linalg.solve(B, -Fx)
+        x_new = x + s
+        F_new = F(x_new)
+        y = F_new - Fx
+        B = ...                           # rank-1 update
+        x, Fx = x_new, F_new
+        if np.linalg.norm(s) < tol:
+            return x, k
+    return x, maxit
+
+F = lambda v: np.array([v[0]**2 + v[1]**2 - 4, np.exp(v[0]) + v[1] - 1])
+J = lambda v: np.array([[2 * v[0], 2 * v[1]], [np.exp(v[0]), 1.0]])
+x0 = np.array([1.0, -1.0])
+print(broyden(F, x0, J(x0)))
+check:
+import numpy as np
+F = lambda v: np.array([v[0]**2 + v[1]**2 - 4, np.exp(v[0]) + v[1] - 1])
+J = lambda v: np.array([[2 * v[0], 2 * v[1]], [np.exp(v[0]), 1.0]])
+x0 = np.array([1.0, -1.0])
+x, k = broyden(F, x0, J(x0))
+assert np.linalg.norm(F(x)) < 1e-10, "Broyden should converge to a root"
+assert 5 <= k <= 20, f"Broyden needs a few more steps than Newton, typically 7-12; you needed {k}"
+solution:
+import numpy as np
+
+def broyden(F, x0, B0, tol=1e-12, maxit=100):
+    x = np.array(x0, dtype=float)
+    B = np.array(B0, dtype=float)
+    Fx = F(x)
+    for k in range(1, maxit + 1):
+        s = np.linalg.solve(B, -Fx)
+        x_new = x + s
+        F_new = F(x_new)
+        y = F_new - Fx
+        B = B + np.outer(y - B @ s, s) / (s @ s)
+        x, Fx = x_new, F_new
+        if np.linalg.norm(s) < tol:
+            return x, k
+    return x, maxit
+
+F = lambda v: np.array([v[0]**2 + v[1]**2 - 4, np.exp(v[0]) + v[1] - 1])
+J = lambda v: np.array([[2 * v[0], 2 * v[1]], [np.exp(v[0]), 1.0]])
+x0 = np.array([1.0, -1.0])
+print(broyden(F, x0, J(x0)))
+@end
+
+T: Keep Newton for systems in mind. Next unit, fitting a nonlinear model to data will use it again, and so will implicit ODE solvers in Unit 12.

@@ -1,0 +1,199 @@
+title: Why can’t the computer get it right?
+intro: The student meets floating-point numbers. By the end of this unit you can describe exactly which numbers a computer holds, how a real number is squeezed into one of them, and why ordinary arithmetic laws stop holding.
+
+S: I typed `0.1 + 0.2` into Python and got `0.30000000000000004`. Is Python broken?
+
+T: Python is fine. The surprise comes from something every computer shares: it can hold only finitely many numbers. Integers are easy, there are just finitely many of them in range. Real numbers are the problem. Most of them, $\pi$ or $0.1$, cannot be stored at all, so the computer stores a nearby **floating-point number** instead. [1.1]
+
+S: What does a floating-point number look like?
+
+T: Three parts: a sign $\sigma$, a mantissa $M$ and an exponent $E$, with a fixed base $B$:
+$$\hat x = \sigma \cdot M \cdot B^{E}, \qquad M = \sum_{j=1}^{l} m_{-j}\,B^{-j}.$$
+The mantissa has $l$ digits, each between $0$ and $B-1$, and the exponent has $k$ digits plus its own sign. We **normalize** the mantissa: the first digit $m_{-1}$ is never zero unless the number is zero. With $B = 10$, $l = 5$, the number $-14.315$ is stored as $-0.14315 \cdot 10^{2}$.
+
+S: Why insist on the first digit being non-zero?
+
+T: Two reasons. Every number gets exactly one representation, so comparisons are simple. And in binary the first digit of a normalized mantissa is always 1, so it need not be stored at all. That free “hidden bit” is used by IEEE 754.
+
+S: So which numbers can the machine actually hold?
+
+T: Call the set $\mathbb{M}(B, l, k)$. Let’s list a tiny one completely, $\mathbb{M}(2, 3, 2)$: binary, 3 mantissa bits, 2 exponent bits. The normalized mantissas are $\tfrac{4}{8}, \tfrac{5}{8}, \tfrac{6}{8}, \tfrac{7}{8}$ and the exponents run from $-3$ to $3$. Three things to notice: the set is finite, it has a largest element $\hat x_{\max} = \tfrac78 \cdot 2^{3} = 7$ and a smallest positive one $\hat x_{\min} = \tfrac12 \cdot 2^{-3} = \tfrac1{16}$, and the numbers are **not evenly spaced**. Near 0 they are crowded, near 7 the gaps are a whole unit.
+
+S: What happens outside that range?
+
+T: Anything larger than $\hat x_{\max}$ in absolute value is an **overflow**, anything between 0 and $\hat x_{\min}$ is an **underflow**. Real hardware uses IEEE 754. In single precision (binary32) you get 1 sign bit, 8 exponent bits stored with a **bias** of 127, and 23 stored mantissa bits plus the hidden bit. Special exponent patterns encode $\pm\infty$, NaN (“not a number”) and **subnormal** numbers, which give up the hidden bit to fill the gap near zero.
+
+@ex 1.1 code
+title: List a toy machine, then read real IEEE bits
+prompt:
+Part 1. Write `machine_numbers(B, l, k)` that returns the sorted list of all **positive** normalized numbers in $\mathbb{M}(B, l, k)$. Use exponents $E$ from $-(B^k-1)$ to $B^k-1$.
+
+Part 2. Write `float32_bits(x)` that returns the triple `(sign, exponent_field, mantissa_field)` of the IEEE 754 binary32 encoding of `x`, as integers. The `struct` module can pack a float into 4 bytes.
+starter:
+import struct
+from fractions import Fraction
+
+def machine_numbers(B, l, k):
+    nums = set()
+    # loop over all mantissa digit patterns with a non-zero first digit,
+    # and over all exponents E
+    ...
+    return sorted(nums)
+
+def float32_bits(x):
+    (n,) = struct.unpack('>I', struct.pack('>f', x))   # the 32 bits as one integer
+    sign = ...
+    exponent_field = ...
+    mantissa_field = ...
+    return sign, exponent_field, mantissa_field
+
+xs = machine_numbers(2, 3, 2)
+print(len(xs), xs[:4], xs[-4:])
+print(float32_bits(1.0), float32_bits(-2.5))
+check:
+xs = machine_numbers(2, 3, 2)
+assert xs is not None and len(xs) == 28, "M(2,3,2) should have 28 positive numbers (4 mantissas x 7 exponents)"
+assert min(xs) == Fraction(1, 16) or abs(float(min(xs)) - 1/16) < 1e-12, "the smallest positive number should be 1/16"
+assert abs(float(max(xs)) - 7) < 1e-12, "the largest number should be 7"
+assert len(machine_numbers(10, 2, 1)) == 90 * 19, "M(10,2,1) should have 90 mantissas x 19 exponents"
+assert float32_bits(1.0) == (0, 127, 0), "1.0 = +1.0 x 2^0, so the exponent field is the bias 127 and the stored mantissa is 0"
+assert float32_bits(-2.5) == (1, 128, 1 << 21), "-2.5 = -1.01 (binary) x 2^1"
+assert float32_bits(float('inf'))[1] == 255, "infinity has an all-ones exponent field"
+solution:
+import struct
+from fractions import Fraction
+from itertools import product
+
+def machine_numbers(B, l, k):
+    nums = set()
+    Emax = B**k - 1
+    for digits in product(range(B), repeat=l):
+        if digits[0] == 0:
+            continue
+        M = sum(Fraction(d, B**(j + 1)) for j, d in enumerate(digits))
+        for E in range(-Emax, Emax + 1):
+            nums.add(M * Fraction(B)**E)
+    return sorted(nums)
+
+def float32_bits(x):
+    (n,) = struct.unpack('>I', struct.pack('>f', x))
+    sign = n >> 31
+    exponent_field = (n >> 23) & 0xFF
+    mantissa_field = n & ((1 << 23) - 1)
+    return sign, exponent_field, mantissa_field
+
+xs = machine_numbers(2, 3, 2)
+print(len(xs), xs[:4], xs[-4:])
+print(float32_bits(1.0), float32_bits(-2.5))
+hint:
+For the mantissas use `itertools.product(range(B), repeat=l)` and skip patterns whose first digit is 0. `Fraction` keeps the values exact. For the bits: the sign is bit 31, the exponent is the next 8 bits (`(n >> 23) & 0xFF`), the mantissa is the last 23 bits.
+@end
+
+S: And integers? Are they also approximated?
+
+T: No. An integer is stored like the exponent: a sign and digits, $i = \sigma \sum_{j=1}^{r} n_j B^{r-j}$. A machine with mantissa length $l$ and exponent length $k$ can spend all $r = l + k + 1$ digits on it. Every integer in that range is represented **exactly**. Only when you leave the range do you get overflow, often wrapping around silently. [1.2]
+
+@ex 1.2 quiz
+title: How many integer digits?
+question:
+A decimal machine has mantissa length $l = 5$ and exponent length $k = 2$. Following the notes, how many digits $r$ are available for integers, and which integers are stored exactly?
+options:
+- $r = 5$; only integers up to $99\,999$ are exact, larger ones are rounded like floats
+* $r = 8$; every integer with $|i| \le 99\,999\,999$ is exact
+- $r = 7$; integers are always rounded to 7 significant digits
+- $r = 8$; but integers are exact only if they are powers of 10
+explain:
+The integer uses all mantissa digits, all exponent digits and the exponent's sign digit: $r = l + k + 1 = 8$. Inside that range integers are exact, with no rounding at all. Rounding is a floating-point phenomenon.
+@end
+
+S: Back to $0.1$. It is not in the set, so what does the computer store?
+
+T: The nearest machine number. This map $\rho : \mathbb{R} \to \mathbb{M}$ is called **rounding**: $\rho(x)$ is the machine number with the smallest $|x - \rho(x)|$. The question that matters is how big the relative error can be. [1.3]
+
+T: We keep $l$ digits and cut off the rest, so the absolute error is at most half a unit in the last place, $\tfrac12 B^{E-l}$. The number itself is at least $B^{E-1}$ because the mantissa is normalized. Divide:
+$$\left|\frac{x - \rho(x)}{x}\right| \le \frac{\tfrac12 B^{E-l}}{B^{E-1}} = \tfrac12 B^{1-l} =: \varepsilon .$$
+This $\varepsilon$ is the **machine epsilon**. The exponent cancels, so the bound is the same for tiny and huge numbers: rounding error is a *relative* error.
+
+S: Can I measure $\varepsilon$ instead of computing it?
+
+T: Yes, and it is a nice experiment. For every $0 \le \alpha \le \varepsilon$ we get $\rho(1 + \alpha) = 1$. So $\varepsilon$ is the largest number you can add to 1 without changing it. Keep halving $\alpha$ until $1 + \alpha$ is exactly $1$.
+
+@ex 1.3 code
+title: Measure machine epsilon
+prompt:
+Write `find_eps()` that starts with `alpha = 1.0` and keeps halving it as long as `1.0 + alpha != 1.0`. Return the first `alpha` for which `1.0 + alpha == 1.0`. That is the empirical $\varepsilon$ of double precision.
+
+Then compare with the formula $\tfrac12 B^{1-l}$ for $B = 2$, $l = 53$ (52 stored bits plus the hidden bit). Note that `numpy.finfo(float).eps` is $2^{-52}$, the *spacing* of numbers next to 1, which is twice the rounding bound.
+starter:
+import numpy as np
+
+def find_eps():
+    alpha = 1.0
+    ...
+    return alpha
+
+eps = find_eps()
+print(eps, 0.5 * 2.0**(1 - 53), np.finfo(float).eps)
+check:
+eps = find_eps()
+assert eps == 2.0**-53, f"expected 2^-53 = {2.0**-53}, got {eps}"
+assert 1.0 + eps == 1.0 and 1.0 + 2 * eps != 1.0, "eps should vanish when added to 1, but 2*eps should not"
+solution:
+import numpy as np
+
+def find_eps():
+    alpha = 1.0
+    while 1.0 + alpha != 1.0:
+        alpha /= 2
+    return alpha
+
+eps = find_eps()
+print(eps, 0.5 * 2.0**(1 - 53), np.finfo(float).eps)
+@end
+
+:: lab floating-point
+
+S: So each number carries a small relative error. Do the usual laws of arithmetic still hold, like $a + (b + c) = (a + b) + c$?
+
+T: Not always. The computer cannot do exact $+$, it does **pseudo-arithmetic**: compute exactly, then round. We write $a \oplus b = \rho(a + b)$, and likewise $\ominus, \otimes, \oslash$. Each operation is commutative, but **associativity and distributivity fail**, because the rounding happens at different moments. The order of operations becomes part of the algorithm. [1.4]
+
+S: Then adding $0.1$ ten times might not give $1$?
+
+T: Try it. And then find three numbers where the grouping changes the answer.
+
+@ex 1.4 code
+title: Break associativity
+prompt:
+1. Compute `s`, the result of adding `0.1` to `0.0` ten times in a loop, and see that `s != 1.0`.
+2. Choose three floats `a, b, c` such that `(a + b) + c != a + (b + c)`.
+3. Choose three floats `x, y, z` such that `x * (y + z) != x * y + x * z`.
+starter:
+s = 0.0
+# add 0.1 ten times
+
+a, b, c = 1.0, 2.0, 3.0      # change these
+x, y, z = 1.0, 2.0, 3.0      # change these
+
+print(s, s == 1.0)
+print((a + b) + c, a + (b + c))
+print(x * (y + z), x * y + x * z)
+check:
+assert s != 1.0 and abs(s - 1.0) < 1e-12, "s should be the sum of ten 0.1's, close to but not equal to 1"
+assert (a + b) + c != a + (b + c), "(a + b) + c and a + (b + c) are still equal: try numbers of very different size, like 1e16, -1e16 and 1.0"
+assert x * (y + z) != x * y + x * z, "distributivity still holds for your x, y, z: try decimal fractions such as x, y, z = 0.1, 0.1, 0.3"
+solution:
+s = 0.0
+for _ in range(10):
+    s += 0.1
+
+a, b, c = 1e16, -1e16, 1.0      # (a+b)+c = 1, a+(b+c) = 0 because b+c rounds to b
+x, y, z = 0.1, 0.1, 0.3
+
+print(s, s == 1.0)
+print((a + b) + c, a + (b + c))
+print(x * (y + z), x * y + x * z)
+hint:
+Mix a huge and a small number: `1e16 + 1.0` rounds back to `1e16`, so the order decides whether the 1 survives.
+@end
+
+T: Keep this in mind for the rest of the course. Every result you compute is the exact answer of some slightly different calculation. Next unit we ask how far such small errors can travel.
